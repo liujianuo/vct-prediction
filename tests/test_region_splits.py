@@ -1327,3 +1327,372 @@ def test_run_rolling_evaluation_half_life_applies_weights():
     assert weighted["windows"][0]["coefficients"] != (
         plain["windows"][0]["coefficients"]
     )
+
+
+def _manual_oof_assembled(
+    feature_rows,
+    match_dates,
+    X,
+    *,
+    l2_lambda=1.0,
+    n_folds=None,
+    min_fold_block=None,
+):
+    """Recompute the walk-forward OOF frame for the temperature tests.
+
+    Args:
+        feature_rows: The synthetic feature-row table.
+        match_dates: The synthetic match-date table.
+        X: The synthetic design matrix.
+        l2_lambda: L2 strength for every fold fit.
+        n_folds: Optional fold count (defaults to the splits default).
+        min_fold_block: Optional minimum fold block (defaults to the
+            splits default).
+
+    Returns:
+        The assembled OOF ``DataFrame`` with the authoritative
+        ``fold_id`` column.
+
+    Raises:
+        ValueError / KeyError: Propagated from the fold generator or
+            assembler on invalid inputs.
+    """
+    folds_value = (
+        splits.DEFAULT_N_FOLDS if n_folds is None else int(n_folds)
+    )
+    block_value = (
+        splits.MIN_FOLD_BLOCK_MATCHES
+        if min_fold_block is None
+        else int(min_fold_block)
+    )
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    fold_predictions = []
+    for fold_id, train_ids, val_ids in splits.walk_forward_folds(
+        match_dates,
+        n_folds=folds_value,
+        min_fold_block=block_value,
+    ):
+        fold_train_mask = np.isin(ids, train_ids)
+        fold_val_mask = np.isin(ids, val_ids)
+        fold_model = ordinal_logit.fit(
+            X[fold_train_mask],
+            y[fold_train_mask],
+            l2_lambda=l2_lambda,
+        )
+        xs = ordinal_logit.apply_standardizer(
+            X[fold_val_mask],
+            fold_model.standardizer_means,
+            fold_model.standardizer_stds,
+        )
+        etas = xs @ fold_model.coefficients
+        fold_predictions.append(
+            (
+                fold_id,
+                pd.DataFrame(
+                    {
+                        "match_id": ids[fold_val_mask],
+                        "eta": etas,
+                        "theta1": float(fold_model.thresholds[0]),
+                        "theta2": float(fold_model.thresholds[1]),
+                        "theta3": float(fold_model.thresholds[2]),
+                        "outcome_ordinal": y[fold_val_mask],
+                    }
+                ),
+            )
+        )
+    assembled, _coverage = splits.assemble_out_of_fold_predictions(
+        match_dates,
+        fold_predictions,
+        n_folds=folds_value,
+        min_fold_block=block_value,
+    )
+    return assembled
+
+
+# temperature_procedure=None is field-for-field identical to the
+# historical path and adds no summary key.
+def test_fit_window_procedure_none_matches_default():
+    feature_rows, match_dates, X = _synthetic_rows()
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    default = region_splits.fit_window(
+        X, y, ids, mask, match_dates, 1.0
+    )
+    explicit = region_splits.fit_window(
+        X,
+        y,
+        ids,
+        mask,
+        match_dates,
+        1.0,
+        temperature_procedure=None,
+    )
+    assert explicit.temperature == default.temperature
+    assert (
+        explicit.calibration_nll_at_t1
+        == default.calibration_nll_at_t1
+    )
+    assert (
+        explicit.calibration_nll_at_t_star
+        == default.calibration_nll_at_t_star
+    )
+    assert explicit.oof_coverage == default.oof_coverage
+    assert explicit.n_calibration == default.n_calibration
+    assert explicit.t_grid_min == default.t_grid_min
+    assert explicit.t_grid_max == default.t_grid_max
+    assert explicit.temperature_detail is None
+    assert default.temperature_detail is None
+    assert np.array_equal(
+        explicit.model.coefficients, default.model.coefficients
+    )
+    assert np.array_equal(
+        explicit.model.thresholds, default.model.thresholds
+    )
+
+
+# off serves T=1 and its temperature arm equals the ordinal arm.
+def test_fit_window_procedure_off_serves_t_one():
+    feature_rows, match_dates, X = _synthetic_rows()
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    base = region_splits.fit_window(
+        X, y, ids, mask, match_dates, 1.0
+    )
+    off = region_splits.fit_window(
+        X,
+        y,
+        ids,
+        mask,
+        match_dates,
+        1.0,
+        temperature_procedure="off",
+    )
+    assert off.temperature == 1.0
+    assert off.calibration_nll_at_t1 == base.calibration_nll_at_t1
+    assert off.calibration_nll_at_t_star == base.calibration_nll_at_t1
+    assert off.temperature_detail == {
+        "procedure": "off",
+        "temperature_oof_all": base.temperature,
+        "folds_used": [],
+        "n_rows_used": 0,
+    }
+    ordinal_probs, temperature_probs = region_splits.predict_rows(
+        off, X[:20]
+    )
+    assert np.max(np.abs(ordinal_probs - temperature_probs)) <= 1e-12
+    assert np.array_equal(
+        off.model.coefficients, base.model.coefficients
+    )
+
+
+# oof_last2 fits temperature on exactly folds >= K-1 and keeps the
+# all-rows temperature in its detail.
+def test_fit_window_procedure_oof_last2_uses_latest_two_folds():
+    feature_rows, match_dates, X = _synthetic_rows()
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    base = region_splits.fit_window(
+        X, y, ids, mask, match_dates, 1.0
+    )
+    last2 = region_splits.fit_window(
+        X,
+        y,
+        ids,
+        mask,
+        match_dates,
+        1.0,
+        temperature_procedure="oof_last2",
+    )
+    assembled = _manual_oof_assembled(
+        feature_rows, match_dates, X
+    )
+    fold_ids = assembled["fold_id"].to_numpy(dtype=int)
+    max_fold = int(fold_ids.max())
+    assert max_fold >= 2
+    subset = assembled.loc[fold_ids >= max_fold - 1]
+    direct = temperature_scaling.fit_temperature(
+        subset["eta"].to_numpy(dtype=float),
+        subset[["theta1", "theta2", "theta3"]].to_numpy(
+            dtype=float
+        ),
+        subset["outcome_ordinal"].to_numpy(dtype=int),
+    )
+    assert last2.temperature == direct["temperature"]
+    assert last2.n_calibration == direct["n_calibration"]
+    assert last2.temperature_detail["procedure"] == "oof_last2"
+    assert (
+        last2.temperature_detail["temperature_oof_all"]
+        == base.temperature
+    )
+    assert last2.temperature_detail["folds_used"] == sorted(
+        set(fold_ids[fold_ids >= max_fold - 1].tolist())
+    )
+    assert last2.temperature_detail["n_rows_used"] == len(subset)
+    assert last2.calibration_nll_at_t1 == direct[
+        "calibration_nll_at_t1"
+    ]
+    assert last2.calibration_nll_at_t_star == direct[
+        "calibration_nll_at_t_star"
+    ]
+    assert np.array_equal(
+        last2.model.coefficients, base.model.coefficients
+    )
+
+
+# With a single walk-forward fold oof_last2 uses fold 1.
+def test_fit_window_procedure_oof_last2_single_fold_uses_fold_one():
+    feature_rows, match_dates, X = _synthetic_rows(
+        n_matches=40, maps_per_match=2, seed=4
+    )
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    base = region_splits.fit_window(
+        X, y, ids, mask, match_dates, 1.0, n_folds=1
+    )
+    last2 = region_splits.fit_window(
+        X,
+        y,
+        ids,
+        mask,
+        match_dates,
+        1.0,
+        n_folds=1,
+        temperature_procedure="oof_last2",
+    )
+    assert last2.temperature_detail["folds_used"] == [1]
+    assembled = _manual_oof_assembled(
+        feature_rows, match_dates, X, n_folds=1
+    )
+    assert last2.temperature_detail["n_rows_used"] == len(
+        assembled
+    )
+    assert last2.temperature == base.temperature
+
+
+# oof_shrunk equals fit_temperature_shrunk on all OOF rows and records
+# its prior metadata.
+def test_fit_window_procedure_oof_shrunk_matches_shrunk_fit():
+    feature_rows, match_dates, X = _synthetic_rows()
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    base = region_splits.fit_window(
+        X, y, ids, mask, match_dates, 1.0
+    )
+    shrunk = region_splits.fit_window(
+        X,
+        y,
+        ids,
+        mask,
+        match_dates,
+        1.0,
+        temperature_procedure="oof_shrunk",
+    )
+    assembled = _manual_oof_assembled(
+        feature_rows, match_dates, X
+    )
+    direct = temperature_scaling.fit_temperature_shrunk(
+        assembled["eta"].to_numpy(dtype=float),
+        assembled[["theta1", "theta2", "theta3"]].to_numpy(
+            dtype=float
+        ),
+        assembled["outcome_ordinal"].to_numpy(dtype=int),
+    )
+    assert shrunk.temperature == direct["temperature"]
+    assert shrunk.n_calibration == direct["n_calibration"]
+    assert shrunk.calibration_nll_at_t1 == direct[
+        "calibration_nll_at_t1"
+    ]
+    assert shrunk.calibration_nll_at_t_star == direct[
+        "calibration_nll_at_t_star"
+    ]
+    assert shrunk.temperature_detail["procedure"] == "oof_shrunk"
+    assert (
+        shrunk.temperature_detail["temperature_oof_all"]
+        == base.temperature
+    )
+    assert (
+        shrunk.temperature_detail["prior_sd"]
+        == direct["prior_sd"]
+    )
+    assert (
+        shrunk.temperature_detail["log_offset"]
+        == direct["log_offset"]
+    )
+    assert shrunk.temperature_detail["n_rows_used"] == len(
+        assembled
+    )
+
+
+# Unknown procedures and a procedure with a cross prior raise.
+def test_fit_window_procedure_validation_errors():
+    feature_rows, match_dates, X = _synthetic_rows()
+    y = feature_rows["outcome_ordinal"].to_numpy(dtype=int)
+    ids = feature_rows["match_id"].to_numpy()
+    mask = np.ones(len(feature_rows), dtype=bool)
+    with pytest.raises(ValueError, match="unknown temperature"):
+        region_splits.fit_window(
+            X,
+            y,
+            ids,
+            mask,
+            match_dates,
+            1.0,
+            temperature_procedure="bogus",
+        )
+    with pytest.raises(ValueError, match="cross_temperature"):
+        region_splits.fit_window(
+            X,
+            y,
+            ids,
+            mask,
+            match_dates,
+            1.0,
+            row_is_cross=np.zeros(len(feature_rows), dtype=bool),
+            cross_temperature_prior_sd=0.5,
+            temperature_procedure="off",
+        )
+
+
+# run_rolling_evaluation forwards the procedure and records the
+# temperature_detail summary key only when set.
+def test_run_rolling_evaluation_forwards_temperature_procedure():
+    feature_rows, match_dates, X = _synthetic_rows()
+    windows = region_splits.build_windows(
+        match_dates, "2026-02-01", 7
+    )
+    plain = region_splits.ModelConfig(
+        name="plain", feature_fn=lambda rows: X
+    )
+    plain_run = region_splits.run_rolling_evaluation(
+        feature_rows, match_dates, windows, plain
+    )
+    assert "temperature_detail" not in plain_run["windows"][0]
+    procedure = region_splits.ModelConfig(
+        name="shrunk",
+        feature_fn=lambda rows: X,
+        temperature_procedure="oof_shrunk",
+    )
+    procedure_run = region_splits.run_rolling_evaluation(
+        feature_rows, match_dates, windows, procedure
+    )
+    for summary in procedure_run["windows"]:
+        assert summary["temperature_detail"]["procedure"] == (
+            "oof_shrunk"
+        )
+    off = region_splits.ModelConfig(
+        name="off",
+        feature_fn=lambda rows: X,
+        temperature_procedure="off",
+    )
+    off_run = region_splits.run_rolling_evaluation(
+        feature_rows, match_dates, windows, off
+    )
+    for summary in off_run["windows"]:
+        assert summary["temperature"] == 1.0
+        assert summary["temperature_detail"]["procedure"] == "off"

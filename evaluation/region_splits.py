@@ -154,6 +154,16 @@ PROB_KINDS = ("ordinal", "temperature")
 # (D12).
 ALTERNATIVE_ARMS = ("multinomial", "binary")
 
+# M56b (task 164): the opt-in temperature procedures accepted by
+# fit_window / ModelConfig (besides None, the default all-rows OOF
+# procedure). "off" serves T = 1; "oof_last2" fits T on the latest
+# LATEST_FOLDS walk-forward folds; "oof_shrunk" fits the MAP log-T
+# prior shrunk toward 1.
+TEMPERATURE_PROCEDURES = ("off", "oof_last2", "oof_shrunk")
+
+# The number of latest walk-forward folds used by "oof_last2".
+LATEST_FOLDS = 2
+
 # Fixed column order for the predictions table returned by
 # ``run_rolling_evaluation``.
 PREDICTION_COLUMNS = (
@@ -213,6 +223,11 @@ class ModelConfig:
         half_life_days: Optional exponential-decay half-life in days
             for row sample weights (M43.5a re-tune, task 147);
             ``None`` keeps the unweighted fit path unchanged.
+        temperature_procedure: Optional M56b (task 164) temperature
+            procedure name from :data:`TEMPERATURE_PROCEDURES`
+            (``"off"``, ``"oof_last2"`` or ``"oof_shrunk"``);
+            ``None`` runs the unchanged all-rows OOF ``fit_temperature``
+            path.
 
     Attributes:
         name: The config name.
@@ -224,6 +239,7 @@ class ModelConfig:
         cross_temperature_prior_sd: The optional cross-temperature
             prior SD.
         half_life_days: The optional decay half-life in days.
+        temperature_procedure: The optional temperature procedure.
 
     Returns:
         Nothing (a frozen dataclass instance constructed by callers).
@@ -240,6 +256,7 @@ class ModelConfig:
     l2_penalty_weights: tuple[float, ...] | None = None
     cross_temperature_prior_sd: float | None = None
     half_life_days: float | None = None
+    temperature_procedure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -296,6 +313,11 @@ class WindowFit:
             temperature fit (``0.05``), or ``None``.
         t_grid_max: Upper temperature grid bound from the OOF
             temperature fit (``20.0``), or ``None``.
+        temperature_detail: Optional M56b (task 164) metadata dict for
+            an opt-in temperature procedure (``procedure``,
+            ``temperature_oof_all``, ``folds_used``, ``n_rows_used``,
+            plus ``prior_sd`` and ``log_offset`` for ``oof_shrunk``),
+            or ``None`` when the default all-rows path ran.
 
     Attributes:
         model: The fitted ``OrdinalLogitModel``.
@@ -308,6 +330,7 @@ class WindowFit:
         n_calibration: The OOF calibration row count or ``None``.
         t_grid_min: The lower temperature grid bound or ``None``.
         t_grid_max: The upper temperature grid bound or ``None``.
+        temperature_detail: The optional procedure metadata or ``None``.
 
     Raises:
         Nothing (a frozen dataclass with no validation).
@@ -323,6 +346,7 @@ class WindowFit:
     n_calibration: int | None = None
     t_grid_min: float | None = None
     t_grid_max: float | None = None
+    temperature_detail: Mapping[str, object] | None = None
 
 
 def tag_pair_kind(
@@ -553,6 +577,7 @@ def fit_window(
     *,
     row_dates=None,
     half_life_days: float | None = None,
+    temperature_procedure: str | None = None,
 ) -> WindowFit:
     """Fit one window's model and its out-of-fold temperature (D4).
 
@@ -611,6 +636,17 @@ def fit_window(
         half_life_days: Optional exponential-decay half-life in days
             (keyword-only; M43.5a re-tune). ``None`` runs the unweighted
             historical path.
+        temperature_procedure: Optional M56b (task 164) temperature
+            procedure (keyword-only) from
+            :data:`TEMPERATURE_PROCEDURES`. ``None`` runs the exact
+            historical all-rows code path with no extra computation.
+            ``"off"`` serves ``T = 1.0``; ``"oof_last2"`` fits
+            ``fit_temperature`` on the latest :data:`LATEST_FOLDS`
+            walk-forward folds (``fold_id >= max(1, K - (LATEST_FOLDS -
+            1))``); ``"oof_shrunk"`` fits
+            ``temperature_scaling.fit_temperature_shrunk`` on all OOF
+            rows. The all-rows fit is still computed as
+            ``temperature_oof_all`` for the metadata.
 
     Returns:
         A :class:`WindowFit` holding the final model, the OOF
@@ -623,7 +659,10 @@ def fit_window(
 
     Raises:
         ValueError: If ``train_mask`` length does not match ``X``; if
-            the training subset is empty; if ``half_life_days`` is not
+            the training subset is empty; if ``temperature_procedure``
+            is not ``None`` and is unknown or is combined with a
+            non-``None`` ``cross_temperature_prior_sd``; if
+            ``half_life_days`` is not
             ``None`` and ``row_dates`` is missing or misaligned, or a
             weighted fit has no training rows; if
             ``cross_temperature_prior_sd`` is not ``None`` and
@@ -786,21 +825,121 @@ def fit_window(
         )
         cross_temperature = float(fit_dict["cross_temperature"])
         cross_fit = {**fit_dict, "by_prior_sd": sensitivity}
+    used_temperature = float(temperature_fit["temperature"])
+    used_nll_at_t1 = float(
+        temperature_fit["calibration_nll_at_t1"]
+    )
+    used_nll_at_t_star = float(
+        temperature_fit["calibration_nll_at_t_star"]
+    )
+    used_n_calibration = int(temperature_fit["n_calibration"])
+    used_t_grid_min = float(temperature_fit["t_grid_min"])
+    used_t_grid_max = float(temperature_fit["t_grid_max"])
+    temperature_detail: dict[str, object] | None = None
+    if temperature_procedure is not None:
+        if temperature_procedure not in TEMPERATURE_PROCEDURES:
+            raise ValueError(
+                "unknown temperature procedure "
+                f"{temperature_procedure!r}; expected one of "
+                f"{TEMPERATURE_PROCEDURES}"
+            )
+        if cross_temperature_prior_sd is not None:
+            raise ValueError(
+                "temperature_procedure cannot be combined with "
+                "cross_temperature_prior_sd"
+            )
+        temperature_oof_all = float(temperature_fit["temperature"])
+        fold_ids = assembled_df["fold_id"].to_numpy(dtype=int)
+        oof_etas = assembled_df["eta"].to_numpy(dtype=float)
+        oof_thresholds = assembled_df[
+            ["theta1", "theta2", "theta3"]
+        ].to_numpy(dtype=float)
+        oof_y = assembled_df["outcome_ordinal"].to_numpy(dtype=int)
+        if temperature_procedure == "off":
+            used_temperature = 1.0
+            used_nll_at_t1 = float(
+                temperature_fit["calibration_nll_at_t1"]
+            )
+            used_nll_at_t_star = used_nll_at_t1
+            temperature_detail = {
+                "procedure": "off",
+                "temperature_oof_all": temperature_oof_all,
+                "folds_used": [],
+                "n_rows_used": 0,
+            }
+        elif temperature_procedure == "oof_last2":
+            max_fold = int(np.max(fold_ids))
+            min_fold = max(1, max_fold - (LATEST_FOLDS - 1))
+            used_mask = fold_ids >= min_fold
+            latest_fit = temperature_scaling.fit_temperature(
+                oof_etas[used_mask],
+                oof_thresholds[used_mask],
+                oof_y[used_mask],
+            )
+            used_temperature = float(latest_fit["temperature"])
+            used_nll_at_t1 = float(
+                latest_fit["calibration_nll_at_t1"]
+            )
+            used_nll_at_t_star = float(
+                latest_fit["calibration_nll_at_t_star"]
+            )
+            used_n_calibration = int(
+                latest_fit["n_calibration"]
+            )
+            used_t_grid_min = float(latest_fit["t_grid_min"])
+            used_t_grid_max = float(latest_fit["t_grid_max"])
+            temperature_detail = {
+                "procedure": "oof_last2",
+                "temperature_oof_all": temperature_oof_all,
+                "folds_used": [
+                    int(value)
+                    for value in sorted(
+                        np.unique(fold_ids[used_mask]).tolist()
+                    )
+                ],
+                "n_rows_used": int(used_mask.sum()),
+            }
+        else:
+            shrunk_fit = temperature_scaling.fit_temperature_shrunk(
+                oof_etas,
+                oof_thresholds,
+                oof_y,
+            )
+            used_temperature = float(shrunk_fit["temperature"])
+            used_nll_at_t1 = float(
+                shrunk_fit["calibration_nll_at_t1"]
+            )
+            used_nll_at_t_star = float(
+                shrunk_fit["calibration_nll_at_t_star"]
+            )
+            used_n_calibration = int(
+                shrunk_fit["n_calibration"]
+            )
+            used_t_grid_min = float(shrunk_fit["t_grid_min"])
+            used_t_grid_max = float(shrunk_fit["t_grid_max"])
+            temperature_detail = {
+                "procedure": "oof_shrunk",
+                "temperature_oof_all": temperature_oof_all,
+                "folds_used": [
+                    int(value)
+                    for value in sorted(np.unique(fold_ids).tolist())
+                ],
+                "n_rows_used": int(len(assembled_df)),
+                "prior_sd": shrunk_fit["prior_sd"],
+                "log_offset": float(shrunk_fit["log_offset"]),
+            }
     return WindowFit(
         model=model,
-        temperature=float(temperature_fit["temperature"]),
-        calibration_nll_at_t1=float(
-            temperature_fit["calibration_nll_at_t1"]
-        ),
-        calibration_nll_at_t_star=float(
-            temperature_fit["calibration_nll_at_t_star"]
-        ),
+        temperature=used_temperature,
+        calibration_nll_at_t1=used_nll_at_t1,
+        calibration_nll_at_t_star=used_nll_at_t_star,
         oof_coverage=coverage,
         cross_temperature=cross_temperature,
         cross_fit=cross_fit,
-        n_calibration=int(temperature_fit["n_calibration"]),
-        t_grid_min=float(temperature_fit["t_grid_min"]),
-        t_grid_max=float(temperature_fit["t_grid_max"]),
+        n_calibration=used_n_calibration,
+        t_grid_min=used_t_grid_min,
+        t_grid_max=used_t_grid_max,
+        temperature_detail=temperature_detail,
     )
 
 
@@ -922,11 +1061,15 @@ def run_rolling_evaluation(
         ``converged``, ``fit_seconds``, ``feature_names``,
         ``coefficients`` and ``standardizer_stds``; cross-temperature
         configs also record ``cross_temperature``, ``n_cross_oof``,
-        ``cross_log_offset`` and ``cross_log_offset_by_prior_sd``) and
+        ``cross_log_offset`` and ``cross_log_offset_by_prior_sd``;
+        configs with ``temperature_procedure`` set also record
+        ``temperature_detail``) and
         ``feature_seconds`` (``0.0`` when ``X`` was supplied).
 
     Raises:
         ValueError: If the feature matrix shape is not ``(n, p)``; if
+            ``config.temperature_procedure`` is not ``None`` and is
+            unknown or combined with a cross-temperature prior SD; if
             ``config.half_life_days`` is not ``None`` and the weighted
             window fit rejects its dates or half-life; if
             ``config.l2_penalty_weights`` is not ``None`` and its length
@@ -997,6 +1140,10 @@ def run_rolling_evaluation(
         if config.half_life_days is not None:
             fit_kwargs["row_dates"] = feature_rows["date"]
             fit_kwargs["half_life_days"] = config.half_life_days
+        if config.temperature_procedure is not None:
+            fit_kwargs["temperature_procedure"] = (
+                config.temperature_procedure
+            )
         fit = fit_window(
             X_arr,
             y_all,
@@ -1070,6 +1217,10 @@ def run_rolling_evaluation(
             )
             summary["cross_log_offset_by_prior_sd"] = dict(
                 fit.cross_fit["by_prior_sd"]
+            )
+        if fit.temperature_detail is not None:
+            summary["temperature_detail"] = dict(
+                fit.temperature_detail
             )
         window_summaries.append(summary)
     predictions_df = pd.DataFrame(
