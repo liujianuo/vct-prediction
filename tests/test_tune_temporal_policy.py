@@ -4442,3 +4442,333 @@ def test_l2_lambda_cli_accepts_family():
     assert driver.parse_families("l2_lambda") == ("l2_lambda",)
     args = driver.parse_args(["--families", "l2_lambda"])
     assert args.families == "l2_lambda"
+
+
+def test_temperature_procedure_grid_and_specs():
+    # The pre-registered M56b grid is fixed and build_config_specs
+    # emits BASE plus one spec per triple.
+    assert driver.TEMPERATURE_PROCEDURE_GRID == (
+        ("tp_l1p0_last2", None, "oof_last2"),
+        ("tp_l1p0_shrunk", None, "oof_shrunk"),
+        ("tp_l0p3_last2", 0.3, "oof_last2"),
+        ("tp_l0p3_shrunk", 0.3, "oof_shrunk"),
+        ("tp_l0p1_last2", 0.1, "oof_last2"),
+        ("tp_l0p1_shrunk", 0.1, "oof_shrunk"),
+    )
+    assert "temperature_procedure" in driver.KNOWN_FAMILIES
+    specs, entries = driver.build_config_specs(
+        (300.0, math.inf),
+        (("elo_fixed", SeasonPolicy()),),
+        ("temperature_procedure",),
+    )
+    family = entries["temperature_procedure"]
+    assert family[0].name == "base"
+    assert family[0].temperature_procedure is None
+    assert len(family) == 7
+    by_name = {spec.name: spec for spec in family}
+    assert by_name["tp_l1p0_last2"].l2_lambda is None
+    assert by_name["tp_l1p0_last2"].temperature_procedure == (
+        "oof_last2"
+    )
+    assert by_name["tp_l0p3_shrunk"].l2_lambda == 0.3
+    assert by_name["tp_l0p3_shrunk"].temperature_procedure == (
+        "oof_shrunk"
+    )
+    assert by_name["tp_l0p1_last2"].l2_lambda == 0.1
+    for spec in family[1:]:
+        assert spec.family == "temperature_procedure"
+        assert spec.label == spec.name
+        assert spec in specs.values()
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        (("dup", None, "oof_last2"), ("dup", 0.3, "oof_last2")),
+        (("bad_l1", 1.0, "oof_last2"),),
+        (("bad_zero", 0.0, "oof_last2"),),
+        (("bad_neg", -1.0, "oof_last2"),),
+        (("bad_nan", float("nan"), "oof_last2"),),
+        (("bad_inf", float("inf"), "oof_last2"),),
+        (("bad_bool", True, "oof_last2"),),
+        (("bad_off", None, "off"),),
+        (("bad_proc", None, "unknown"),),
+    ],
+)
+def test_temperature_procedure_validation_errors(grid):
+    # Duplicate names, lambda 1.0/0/-1/NaN/inf/bool and procedure
+    # "off" or unknown are all rejected before any config runs.
+    with pytest.raises(ValueError):
+        driver.build_config_specs(
+            (300.0, math.inf),
+            (("elo_fixed", SeasonPolicy()),),
+            ("temperature_procedure",),
+            temperature_procedure_grid=grid,
+        )
+
+
+def test_temperature_procedure_params_dict():
+    # The BASE params literal is unchanged; the procedure family's
+    # specs add temperature_procedure (and l2_lambda only when set).
+    base = driver.ConfigSpec(
+        name="base",
+        family=None,
+        label=None,
+        half_life_days=None,
+        season_policy=None,
+    )
+    assert driver._params_dict(base) == {
+        "half_life_days": None,
+        "season_policy": None,
+        "map_scope_policy": None,
+        "roster_churn_policy": None,
+        "churn_elo_policy": None,
+        "player_continuity_policy": None,
+    }
+    candidate = driver.ConfigSpec(
+        name="tp_l0p3_last2",
+        family="temperature_procedure",
+        label="tp_l0p3_last2",
+        half_life_days=None,
+        season_policy=None,
+        l2_lambda=0.3,
+        temperature_procedure="oof_last2",
+    )
+    params = driver._params_dict(candidate)
+    assert params["l2_lambda"] == 0.3
+    assert params["temperature_procedure"] == "oof_last2"
+    assert set(params.keys()) == set(
+        driver._params_dict(base).keys()
+    ) | {"l2_lambda", "temperature_procedure"}
+    l1 = driver.ConfigSpec(
+        name="tp_l1p0_shrunk",
+        family="temperature_procedure",
+        label="tp_l1p0_shrunk",
+        half_life_days=None,
+        season_policy=None,
+        temperature_procedure="oof_shrunk",
+    )
+    l1_params = driver._params_dict(l1)
+    assert "l2_lambda" not in l1_params
+    assert l1_params["temperature_procedure"] == "oof_shrunk"
+
+
+def test_temperature_procedure_reaches_model_config(
+    tmp_path, monkeypatch
+):
+    # Lambda and the procedure reach the ModelConfig on the exact path
+    # and land in its meta block.
+    _install_toy(monkeypatch)
+    monkeypatch.setattr(
+        driver,
+        "TEMPERATURE_PROCEDURE_GRID",
+        (("tp_l0p3_last2", 0.3, "oof_last2"),),
+    )
+    original = region_splits.run_rolling_evaluation
+    seen = []
+
+    def capture_run(*args, **kwargs):
+        """Record each config's lambda and procedure then delegate.
+
+        Args:
+            *args: Positional args for run_rolling_evaluation.
+            **kwargs: Keyword args for run_rolling_evaluation.
+
+        Returns:
+            The real function's result.
+
+        Raises:
+            Nothing (errors propagate).
+        """
+        config = (
+            kwargs["config"] if "config" in kwargs else args[3]
+        )
+        seen.append(
+            (
+                config.l2_lambda,
+                config.temperature_procedure,
+                dict(config.meta),
+            )
+        )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(
+        region_splits, "run_rolling_evaluation", capture_run
+    )
+    kwargs = _small_run_kwargs(tmp_path, "tp_capture")
+    kwargs["families"] = ("temperature_procedure",)
+    driver.run_tune(_toy_tables(), **kwargs)
+    assert len(seen) == 2
+    base = [item for item in seen if item[1] is None]
+    cand = [item for item in seen if item[1] == "oof_last2"]
+    assert len(base) == 1 and len(cand) == 1
+    assert base[0][0] == 1.0
+    assert base[0][2] == {}
+    assert cand[0][0] == 0.3
+    assert cand[0][2] == {
+        "l2_lambda": 0.3,
+        "temperature_procedure": "oof_last2",
+    }
+
+
+def test_temperature_procedure_tie_break_order():
+    # BASE first, then oof_last2 before oof_shrunk, then larger lambda.
+    def entry(name, lam, proc, is_base=False):
+        """Build a minimal curve entry for the tie-key test.
+
+        Args:
+            name: Config name.
+            lam: Lambda value or None.
+            proc: Temperature procedure or None.
+            is_base: Whether the entry is BASE.
+
+        Returns:
+            A dict with ``config`` and ``params``.
+
+        Raises:
+            Nothing.
+        """
+        params = {"temperature_procedure": proc}
+        if lam is not None:
+            params["l2_lambda"] = lam
+        return {
+            "config": "base" if is_base else name,
+            "params": params,
+        }
+
+    base = entry("base", None, None, is_base=True)
+    assert driver._tie_key(base, "temperature_procedure") == (
+        0,
+        0,
+        0.0,
+    )
+    last2 = entry("tp_l0p3_last2", 0.3, "oof_last2")
+    shrunk = entry("tp_l0p3_shrunk", 0.3, "oof_shrunk")
+    last2_l1 = entry("tp_l1p0_last2", None, "oof_last2")
+    assert driver._tie_key(last2, "temperature_procedure") == (
+        1,
+        0,
+        -0.3,
+    )
+    assert driver._tie_key(shrunk, "temperature_procedure") == (
+        1,
+        1,
+        -0.3,
+    )
+    assert driver._tie_key(
+        last2_l1, "temperature_procedure"
+    ) == (1, 0, -1.0)
+    assert driver._tie_key(
+        last2_l1, "temperature_procedure"
+    ) < driver._tie_key(shrunk, "temperature_procedure")
+    assert driver._tie_key(
+        last2_l1, "temperature_procedure"
+    ) < driver._tie_key(last2, "temperature_procedure")
+
+
+def test_temperature_procedure_toy_report_and_checkpoints(
+    tmp_path, monkeypatch
+):
+    # The toy run has the family block, grid, constants and caveats,
+    # records temperature_detail only for the family's window detail,
+    # and a default run carries no temperature_procedure* key.
+    _install_toy(monkeypatch)
+    monkeypatch.setattr(
+        driver,
+        "TEMPERATURE_PROCEDURE_GRID",
+        (
+            ("tp_l1p0_last2", None, "oof_last2"),
+            ("tp_l0p1_shrunk", 0.1, "oof_shrunk"),
+        ),
+    )
+    kwargs = _small_run_kwargs(tmp_path, "tp_report")
+    kwargs["families"] = ("temperature_procedure",)
+    report = driver.run_tune(_toy_tables(), **kwargs)
+    family = report["families"]["temperature_procedure"]
+    assert family["family"] == "temperature_procedure"
+    assert family["grid"][0] == {
+        "config": "base",
+        "label": "l1p0_oofall",
+    }
+    assert report["protocol"]["temperature_procedure_grid"] == [
+        {
+            "config": "tp_l1p0_last2",
+            "l2_lambda": None,
+            "temperature_procedure": "oof_last2",
+        },
+        {
+            "config": "tp_l0p1_shrunk",
+            "l2_lambda": 0.1,
+            "temperature_procedure": "oof_shrunk",
+        },
+    ]
+    assert report["protocol"]["temperature_procedure_constants"] == {
+        "latest_folds": region_splits.LATEST_FOLDS,
+        "shrunk_prior_sd": 0.5,
+    }
+    for key in (
+        "temperature_procedure_post_hoc_origin",
+        "temperature_procedure_partial_family",
+        "temperature_procedure_world_multi_only",
+        "temperature_procedure_serving",
+    ):
+        assert key in report["caveats"]
+    tp_dir = Path(kwargs["checkpoint_dir"])
+    base_saved = json.loads(
+        (tp_dir / "base.json").read_text()
+    )
+    assert base_saved["fingerprint"]["record_detail"] is True
+    assert all(
+        "temperature_detail" not in entry
+        for entry in base_saved["window_detail"]
+    )
+    tp_saved = json.loads(
+        (tp_dir / "tp_l1p0_last2.json").read_text()
+    )
+    assert tp_saved["params"]["temperature_procedure"] == (
+        "oof_last2"
+    )
+    assert "l2_lambda" not in tp_saved["params"]
+    assert tp_saved["window_detail"]
+    for entry in tp_saved["window_detail"]:
+        assert entry["temperature_detail"]["procedure"] == (
+            "oof_last2"
+        )
+        assert "temperature_oof_all" in entry["temperature_detail"]
+    shrunk_saved = json.loads(
+        (tp_dir / "tp_l0p1_shrunk.json").read_text()
+    )
+    for entry in shrunk_saved["window_detail"]:
+        detail = entry["temperature_detail"]
+        assert detail["procedure"] == "oof_shrunk"
+        assert detail["prior_sd"] == 0.5
+        assert "log_offset" in detail
+    default_kwargs = _small_run_kwargs(tmp_path, "tp_default")
+    default_report = driver.run_tune(
+        _toy_tables(), **default_kwargs
+    )
+    assert not any(
+        key.startswith("temperature_procedure")
+        for key in default_report["protocol"]
+    )
+    assert not any(
+        key.startswith("temperature_procedure")
+        for key in default_report["caveats"]
+    )
+    default_saved = json.loads(
+        (Path(default_kwargs["checkpoint_dir"]) / "hl300.json").read_text()
+    )
+    assert "temperature_procedure" not in default_saved["params"]
+    assert "record_detail" not in default_saved["fingerprint"]
+    assert "l2_lambda_grid" not in default_report["protocol"]
+
+
+def test_temperature_procedure_cli_accepts_family():
+    # --families temperature_procedure works without a new flag.
+    assert driver.parse_families("temperature_procedure") == (
+        "temperature_procedure",
+    )
+    args = driver.parse_args(
+        ["--families", "temperature_procedure"]
+    )
+    assert args.families == "temperature_procedure"

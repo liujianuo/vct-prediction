@@ -122,6 +122,18 @@ with ``roster_source``
 caveats and ``player_continuity_followups`` appear only when the
 family ran (the follow-up key is null otherwise); the fingerprint
 carries the player-continuity grid.
+
+**M56b (task 164) temperature-procedure family.** An additive, opt-in
+family ``temperature_procedure`` runs the pre-registered grid
+:data:`TEMPERATURE_PROCEDURE_GRID` (lambda 1/0.3/0.1 x procedure
+``oof_last2``/``oof_shrunk``; never ``off``, the observed baseline
+cells) plus BASE (``l1p0_oofall``, the byte-identical None path); ties
+prefer BASE, then ``oof_last2`` before ``oof_shrunk``, then the larger
+lambda. The procedure reaches ``region_splits.fit_window`` through
+``ModelConfig.temperature_procedure`` and the per-window
+``temperature_detail`` is recorded in ``window_detail`` only for this
+family. The fingerprint gains ``record_detail`` exactly as for
+``l2_lambda``; the l2-only fingerprint is unchanged.
 """
 
 from __future__ import annotations
@@ -157,7 +169,7 @@ from evaluation import region_splits
 from features import player_form, roster_churn
 from features.elo import SeasonPolicy
 from features.map_win_rate import MapScopePolicy
-from models import _shared
+from models import _shared, temperature_scaling
 from utils import asof
 
 logger = logging.getLogger(__name__)
@@ -186,6 +198,7 @@ KNOWN_FAMILIES = FAMILIES + (
     "churn_elo",
     "player_continuity",
     "l2_lambda",
+    "temperature_procedure",
 )
 TABLE_NAMES = (
     "matches",
@@ -278,6 +291,20 @@ L2_LAMBDA_GRID = (
     ("l2_0p3", 0.3),
     ("l2_3", 3.0),
     ("l2_10", 10.0),
+)
+
+# Pre-registered M56b (task 164) temperature-procedure grid:
+# (name, lambda, procedure). lambda None means 1.0 (the ModelConfig
+# default); procedure must be a member of
+# region_splits.TEMPERATURE_PROCEDURES other than "off" (the observed
+# baseline cells are scored outside this family, by task 164's driver).
+TEMPERATURE_PROCEDURE_GRID = (
+    ("tp_l1p0_last2", None, "oof_last2"),
+    ("tp_l1p0_shrunk", None, "oof_shrunk"),
+    ("tp_l0p3_last2", 0.3, "oof_last2"),
+    ("tp_l0p3_shrunk", 0.3, "oof_shrunk"),
+    ("tp_l0p1_last2", 0.1, "oof_last2"),
+    ("tp_l0p1_shrunk", 0.1, "oof_shrunk"),
 )
 
 # Caveats shared by every family run.
@@ -459,6 +486,31 @@ L2_LAMBDA_CAVEATS = {
     ),
 }
 
+TEMPERATURE_PROCEDURE_CAVEATS = {
+    "temperature_procedure_post_hoc_origin": (
+        "The family was designed after the task-162 review saw the "
+        "pre-temperature ordinal arm, so the idea is post hoc: a "
+        "selection needs the stricter CI-high < 0 bar (A1s) in task "
+        "164's joint gate chain, not one-SE alone."
+    ),
+    "temperature_procedure_partial_family": (
+        "This CV family covers only the 6 new selectable cells; the "
+        "joint decision over all 12 cells, the 5 observed ineligible "
+        "cells and the strict gates live in task 164's R4 report."
+    ),
+    "temperature_procedure_world_multi_only": (
+        "This family selects a temperature procedure for a "
+        "world_multi-trained model. Live trains on world (2026 only), "
+        "so applying a chosen procedure live needs the corpus transfer "
+        "check A4."
+    ),
+    "temperature_procedure_serving": (
+        "Adopting a procedure means wiring it into fit_model_form / "
+        "train_model_form, retraining and the normal promotion gates; "
+        "the live model is unchanged by this task."
+    ),
+}
+
 ROSTER_CHURN_CAVEATS = {
     "roster_churn_own_match_opener": (
         "With strict_opener=False the first match of a season uses its "
@@ -507,6 +559,9 @@ class ConfigSpec:
         player_continuity_policy: Optional
             ``PlayerContinuityPolicy`` instance (M46.5).
         l2_lambda: Optional global L2 strength override (M56).
+        temperature_procedure: Optional M56b (task 164) temperature
+            procedure name (``oof_last2`` or ``oof_shrunk``), or
+            ``None`` for the default all-rows OOF procedure.
 
     Attributes:
         name: Unique config name.
@@ -519,6 +574,8 @@ class ConfigSpec:
         churn_elo_policy: Optional churn-Elo policy.
         player_continuity_policy: Optional player-continuity policy.
         l2_lambda: Optional L2 strength override or ``None``.
+        temperature_procedure: Optional temperature procedure or
+            ``None``.
 
     Returns:
         Nothing (a frozen dataclass constructed by callers).
@@ -539,6 +596,7 @@ class ConfigSpec:
         player_form.PlayerContinuityPolicy | None
     ) = None
     l2_lambda: float | None = None
+    temperature_procedure: str | None = None
 
 
 def _half_life_label(half_life: float) -> str | float:
@@ -792,7 +850,8 @@ def _params_dict(spec: ConfigSpec) -> dict:
         ``roster_churn_policy`` (``None`` or the D13 policy dict),
         ``churn_elo_policy`` (``None`` or its dict),
         ``player_continuity_policy`` (``None`` or the D12 meta
-        dict) and, only when it is not ``None``, ``l2_lambda``.
+        dict), and only when they are not ``None``, ``l2_lambda``
+        and ``temperature_procedure``.
 
     Raises:
         Nothing.
@@ -821,6 +880,10 @@ def _params_dict(spec: ConfigSpec) -> dict:
     }
     if spec.l2_lambda is not None:
         params["l2_lambda"] = float(spec.l2_lambda)
+    if spec.temperature_procedure is not None:
+        params["temperature_procedure"] = str(
+            spec.temperature_procedure
+        )
     return params
 
 
@@ -842,6 +905,9 @@ def build_config_specs(
         PLAYER_CONTINUITY_GRID
     ),
     l2_lambda_grid: Sequence[tuple[str, float]] = L2_LAMBDA_GRID,
+    temperature_procedure_grid: Sequence[
+        tuple[str, float | None, str]
+    ] = TEMPERATURE_PROCEDURE_GRID,
 ) -> tuple[dict[str, ConfigSpec], dict[str, list[ConfigSpec]]]:
     """Build the unique config specs and ordered per-family curves.
 
@@ -871,6 +937,14 @@ def build_config_specs(
             family (default :data:`L2_LAMBDA_GRID`); values must be
             finite positive reals other than 1.0 (BASE) and names
             unique.
+        temperature_procedure_grid: Triples
+            ``(name, lambda, procedure)`` for the
+            ``temperature_procedure`` family (default
+            :data:`TEMPERATURE_PROCEDURE_GRID`); names must be unique,
+            lambda must be ``None`` or a finite positive real other
+            than 1.0, and procedure must be a member of
+            ``region_splits.TEMPERATURE_PROCEDURES`` other than
+            ``"off"``.
 
     Returns:
         A ``(specs, family_entries)`` tuple: ``specs`` maps config name
@@ -885,7 +959,9 @@ def build_config_specs(
             family; either grid lacks its BASE entry; a map-scope grid
             entry is not a ``MapScopePolicy`` or has discount 1.0; or
             a roster-churn half-life is non-positive, NaN, bool or not
-            a real number; or an ``l2_lambda`` grid entry is invalid.
+            a real number; or an ``l2_lambda`` grid entry is invalid;
+            or a ``temperature_procedure`` grid entry has a duplicate
+            name, a bad lambda or an invalid procedure.
     """
     family_list = tuple(families)
     if not family_list:
@@ -1068,6 +1144,68 @@ def build_config_specs(
             specs[name] = spec
             entries.append(spec)
         family_entries["l2_lambda"] = entries
+    if "temperature_procedure" in family_list:
+        validated_tp: list[tuple[str, float | None, str]] = []
+        seen_tp_names: set[str] = set()
+        for raw_name, raw_lam, raw_proc in (
+            temperature_procedure_grid
+        ):
+            name = str(raw_name)
+            if name in seen_tp_names:
+                raise ValueError(
+                    "duplicate temperature_procedure grid name "
+                    f"{name!r}"
+                )
+            if raw_lam is None:
+                lam_value: float | None = None
+            else:
+                if isinstance(raw_lam, bool) or not isinstance(
+                    raw_lam, (int, float)
+                ):
+                    raise ValueError(  # noqa: TRY004
+                        "temperature_procedure grid lambda must be "
+                        "None or a finite positive real other than "
+                        f"1.0, got {raw_lam!r}"
+                    )
+                lam_value = float(raw_lam)
+                if (
+                    not math.isfinite(lam_value)
+                    or lam_value <= 0.0
+                    or lam_value == 1.0
+                ):
+                    raise ValueError(
+                        "temperature_procedure grid lambda must be "
+                        "None or a finite positive real other than "
+                        f"1.0, got {raw_lam!r}"
+                    )
+            proc = str(raw_proc)
+            if (
+                proc
+                not in region_splits.TEMPERATURE_PROCEDURES
+                or proc == "off"
+            ):
+                raise ValueError(
+                    "temperature_procedure grid procedure must be "
+                    "one of "
+                    f"{region_splits.TEMPERATURE_PROCEDURES} other "
+                    f"than 'off', got {raw_proc!r}"
+                )
+            seen_tp_names.add(name)
+            validated_tp.append((name, lam_value, proc))
+        entries = [base]
+        for name, lam_value, proc in validated_tp:
+            spec = ConfigSpec(
+                name=name,
+                family="temperature_procedure",
+                label=name,
+                half_life_days=None,
+                season_policy=None,
+                l2_lambda=lam_value,
+                temperature_procedure=proc,
+            )
+            specs[name] = spec
+            entries.append(spec)
+        family_entries["temperature_procedure"] = entries
     return specs, family_entries
 
 
@@ -1656,8 +1794,8 @@ def _tie_key(entry: Mapping[str, object], family: str) -> tuple:
     Args:
         entry: A curve entry with ``config``, ``label`` and ``params``.
         family: ``"half_life"``, ``"elo_season"``, ``"map_scope"``,
-            ``"roster_churn"``, ``"churn_elo"``, ``"player_continuity"``
-            or ``"l2_lambda"``.
+            ``"roster_churn"``, ``"churn_elo"``, ``"player_continuity"``,
+            ``"l2_lambda"`` or ``"temperature_procedure"``.
 
     Returns:
         A tuple ordered so the preferred candidate sorts first: for
@@ -1667,7 +1805,8 @@ def _tie_key(entry: Mapping[str, object], family: str) -> tuple:
         discount first; for roster_churn, BASE then the longer
         half-life first; for player_continuity, BASE then
         ``pc_young`` then ``pc_all``; for l2_lambda, BASE then the
-        larger lambda.
+        larger lambda; for temperature_procedure, BASE then
+        ``oof_last2`` before ``oof_shrunk``, then the larger lambda.
 
     Raises:
         ValueError: If ``family`` or the map scope is unknown.
@@ -1726,6 +1865,19 @@ def _tie_key(entry: Mapping[str, object], family: str) -> tuple:
             1,
             -float(entry["params"]["l2_lambda"]),
         )
+    if family == "temperature_procedure":
+        if entry["config"] == "base":
+            return (0, 0, 0.0)
+        params = entry["params"]
+        procedure = params.get("temperature_procedure")
+        if procedure not in ("oof_last2", "oof_shrunk"):
+            raise ValueError(
+                f"unknown temperature procedure {procedure!r}"
+            )
+        raw_lam = params.get("l2_lambda")
+        lam = 1.0 if raw_lam is None else float(raw_lam)
+        proc_rank = {"oof_last2": 0, "oof_shrunk": 1}[procedure]
+        return (1, proc_rank, -lam)
     if family != "elo_season":
         raise ValueError(f"unknown family {family!r}")
     if entry["config"] == "base":
@@ -1941,7 +2093,9 @@ def _evaluate_config(
         record_detail: Whether to record per-row probabilities,
             outcomes, dates and per-window detail in the checkpoint
             (M56 opt-in); when false the checkpoint key set is
-            unchanged.
+            unchanged. Configs with ``temperature_procedure`` also
+            record ``temperature_detail`` inside each window detail
+            entry when detail is recorded.
 
     Returns:
         A ``(checkpoint, X_used)`` tuple: the checkpoint dict (also
@@ -1984,6 +2138,16 @@ def _evaluate_config(
             config,
             l2_lambda=l2_value,
             meta={**config.meta, "l2_lambda": l2_value},
+        )
+    if spec.temperature_procedure is not None:
+        procedure_value = str(spec.temperature_procedure)
+        config = dataclasses.replace(
+            config,
+            temperature_procedure=procedure_value,
+            meta={
+                **config.meta,
+                "temperature_procedure": procedure_value,
+            },
         )
     pre_feature_seconds = float(feature_seconds)
     built_feature_seconds = 0.0
@@ -2074,8 +2238,9 @@ def _evaluate_config(
         checkpoint["dates"] = [
             str(value) for value in dates_source.tolist()
         ]
-        checkpoint["window_detail"] = [
-            {
+        window_detail = []
+        for window_entry in run["windows"]:
+            detail_entry = {
                 "index": int(window_entry["index"]),
                 "temperature": float(
                     window_entry["temperature"]
@@ -2088,8 +2253,16 @@ def _evaluate_config(
                     window_entry["coefficients"]
                 ),
             }
-            for window_entry in run["windows"]
-        ]
+            if (
+                spec.temperature_procedure is not None
+                and window_entry.get("temperature_detail")
+                is not None
+            ):
+                detail_entry["temperature_detail"] = dict(
+                    window_entry["temperature_detail"]
+                )
+            window_detail.append(detail_entry)
+        checkpoint["window_detail"] = window_detail
     return checkpoint, X_used
 
 
@@ -2398,6 +2571,7 @@ def _family_report(
         "churn_elo": "no_churn_regression",
         "player_continuity": "team_form",
         "l2_lambda": "l2_1p0",
+        "temperature_procedure": "l1p0_oofall",
     }.get(family, "elo_fixed")
     for spec in entries:
         report = config_reports[spec.name]
@@ -2651,6 +2825,9 @@ def _protocol_block(
         PLAYER_CONTINUITY_GRID
     ),
     l2_lambda_grid: Sequence[tuple[str, float]] | None = None,
+    temperature_procedure_grid: Sequence[
+        tuple[str, float | None, str]
+    ] | None = None,
 ) -> dict:
     """Build the report's protocol block with every pre-registered input.
 
@@ -2676,6 +2853,12 @@ def _protocol_block(
         l2_lambda_grid: Optional L2-lambda candidate grid; when not
             ``None`` the block gains ``l2_lambda_grid`` as a list of
             ``{"config", "l2_lambda"}`` dicts.
+        temperature_procedure_grid: Optional temperature-procedure
+            candidate grid; when not ``None`` the block gains
+            ``temperature_procedure_grid`` (a list of ``{"config",
+            "l2_lambda", "temperature_procedure"}`` dicts) and
+            ``temperature_procedure_constants`` (``latest_folds`` and
+            ``shrunk_prior_sd``).
 
     Returns:
         A JSON-safe protocol dict.
@@ -2773,6 +2956,23 @@ def _protocol_block(
             }
             for name, value in l2_lambda_grid
         ]
+    if temperature_procedure_grid is not None:
+        protocol["temperature_procedure_grid"] = [
+            {
+                "config": str(name),
+                "l2_lambda": (
+                    None if lam is None else float(lam)
+                ),
+                "temperature_procedure": str(proc),
+            }
+            for name, lam, proc in temperature_procedure_grid
+        ]
+        protocol["temperature_procedure_constants"] = {
+            "latest_folds": int(region_splits.LATEST_FOLDS),
+            "shrunk_prior_sd": float(
+                temperature_scaling.SHRUNK_TEMPERATURE_PRIOR_SD
+            ),
+        }
     return protocol
 
 
@@ -3567,7 +3767,10 @@ def run_tune(
         }
     )
     form = _shared.MODEL_FORM_SPECS[form_name]
-    record_detail = "l2_lambda" in families
+    record_detail = (
+        "l2_lambda" in families
+        or "temperature_procedure" in families
+    )
     specs, family_entries = build_config_specs(
         half_life_grid,
         elo_policy_grid,
@@ -3578,6 +3781,7 @@ def run_tune(
         player_continuity_grid=player_continuity_grid,
         roster_overrides=roster_overrides,
         l2_lambda_grid=l2_lambda_grid,
+        temperature_procedure_grid=TEMPERATURE_PROCEDURE_GRID,
     )
     checkpoint_path = Path(checkpoint_dir)
     truncated, truncation_counts = truncate_tables(
@@ -4765,6 +4969,8 @@ def run_tune(
         caveats.update(PLAYER_CONTINUITY_CAVEATS)
     if "l2_lambda" in family_reports:
         caveats.update(L2_LAMBDA_CAVEATS)
+    if "temperature_procedure" in family_reports:
+        caveats.update(TEMPERATURE_PROCEDURE_CAVEATS)
     report = {
         "schema_version": SCHEMA_VERSION,
         "git_head": str(git_head),
@@ -4791,6 +4997,11 @@ def run_tune(
             player_continuity_grid=player_continuity_grid,
             l2_lambda_grid=(
                 l2_lambda_grid if record_detail else None
+            ),
+            temperature_procedure_grid=(
+                TEMPERATURE_PROCEDURE_GRID
+                if "temperature_procedure" in families
+                else None
             ),
         ),
         "truncation": {
