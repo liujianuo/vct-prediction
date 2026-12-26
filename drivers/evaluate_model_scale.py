@@ -1405,6 +1405,8 @@ def run_generic_arm(
     checkpoint_dir: Path,
     git_head: str,
     inputs_sha256: Mapping[str, str],
+    temperature_procedure: str | None = None,
+    config_name: str | None = None,
 ) -> dict:
     """Run one generic corpus arm at one lambda through the CV path.
 
@@ -1421,6 +1423,14 @@ def run_generic_arm(
         checkpoint_dir: Directory for checkpoints.
         git_head: Git HEAD recorded in the fingerprint.
         inputs_sha256: Input file hashes recorded in the fingerprint.
+        temperature_procedure: Optional M56b temperature procedure
+            name forwarded to the config spec and checked by
+            ``fit_window``; ``None`` keeps the 162 behaviour and adds
+            no fingerprint key.
+        config_name: Optional checkpoint stem override; ``None`` keeps
+            the 162 ````<target>__<arm>__<lambda label>`` name. When
+            set it is also recorded as the fingerprint ``cell`` so
+            distinct procedures of one lambda do not collide on resume.
 
     Returns:
         The checkpoint dict (loaded or newly written).
@@ -1525,13 +1535,23 @@ def run_generic_arm(
         )
     lam_value = float(lam)
     lam_label = LAMBDA_LABELS[lam_value]
+    spec_name = (
+        f"{target_name}__{arm_name}__{lam_label}"
+        if config_name is None
+        else str(config_name)
+    )
     spec = tune.ConfigSpec(
-        name=f"{target_name}__{arm_name}__{lam_label}",
+        name=spec_name,
         family="corpus",
         label=arm_name,
         half_life_days=None,
         season_policy=None,
         l2_lambda=None if lam_value == 1.0 else lam_value,
+        temperature_procedure=(
+            None
+            if temperature_procedure is None
+            else str(temperature_procedure)
+        ),
     )
     fingerprint = {
         "schema": SCHEMA_VERSION,
@@ -1549,6 +1569,12 @@ def run_generic_arm(
         },
         "priors_key_count": 0,
     }
+    if config_name is not None:
+        fingerprint["cell"] = str(config_name)
+    if temperature_procedure is not None:
+        fingerprint["temperature_procedure"] = str(
+            temperature_procedure
+        )
     tables = prepared["tables"]
     matches_df, maps_df, _labels, pms_df, _veto = tables
     checkpoint, _X_used = tune._ensure_checkpoint(

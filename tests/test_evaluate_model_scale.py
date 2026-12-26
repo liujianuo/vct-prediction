@@ -738,3 +738,175 @@ def test_cli_report_path_safety(tmp_path):
                     str(tmp_path / "f6"),
                 ]
             )
+
+
+def test_run_generic_arm_opt_in_procedure_and_name(
+    tmp_path, monkeypatch
+):
+    # Default call keeps the 162 checkpoint stem, params and fingerprint;
+    # the opt-in procedure and config_name reach the ConfigSpec and
+    # add only their own fingerprint keys.
+    wm = _toy_tables()
+    world, splits_df = _toy_world()
+    targets = driver.build_targets(
+        wm, world, world_splits=splits_df
+    )
+    target = {item["name"]: item for item in targets}["t25_late"]
+    monkeypatch.setattr(
+        driver, "build_feature_rows", _toy_feature_rows
+    )
+    monkeypatch.setattr(
+        driver, "make_model_form_config", _toy_make_config
+    )
+    prepared = driver.prepare_corpus(
+        target["arms"]["W"]["tables"]
+    )
+    captured = []
+    original = driver.tune._ensure_checkpoint
+
+    def capture_spec(spec, **kwargs):
+        """Record each spec/fingerprint then delegate.
+
+        Args:
+            spec: The ConfigSpec passed by run_generic_arm.
+            **kwargs: Forwarded arguments.
+
+        Returns:
+            The real function's return value.
+
+        Raises:
+            Nothing (errors propagate).
+        """
+        captured.append(
+            (
+                spec.name,
+                spec.l2_lambda,
+                spec.temperature_procedure,
+                dict(kwargs["fingerprint"]),
+            )
+        )
+        return original(spec, **kwargs)
+
+    monkeypatch.setattr(driver.tune, "_ensure_checkpoint", capture_spec)
+
+    def fake_run(
+        feature_rows,
+        train_matches_df,
+        windows,
+        config,
+        X=None,
+    ):
+        """Return deterministic single-window predictions.
+
+        Args:
+            feature_rows: Feature rows.
+            train_matches_df: Unused match dates.
+            windows: Evaluation windows.
+            config: The ModelConfig being evaluated.
+            X: Unused matrix.
+
+        Returns:
+            A run dict with predictions and one window summary.
+
+        Raises:
+            Nothing.
+        """
+        dates = asof.parse_date_column(feature_rows["date"])
+        records = []
+        summaries = []
+        for window in windows:
+            mask = (
+                (dates >= window.start) & (dates < window.end)
+            ).to_numpy(dtype=bool)
+            for row in feature_rows.loc[mask].itertuples(
+                index=False
+            ):
+                records.append(
+                    {
+                        "match_id": row.match_id,
+                        "map_index": int(row.map_index),
+                        "is_played": True,
+                        "window_index": int(window.index),
+                        "ord_p0": 0.25,
+                        "ord_p1": 0.25,
+                        "ord_p2": 0.25,
+                        "ord_p3": 0.25,
+                        "tmp_p0": 0.25,
+                        "tmp_p1": 0.25,
+                        "tmp_p2": 0.25,
+                        "tmp_p3": 0.25,
+                    }
+                )
+            summary = {
+                "index": int(window.index),
+                "temperature": 1.0,
+                "n_train_maps": int((dates < window.start).sum()),
+                "converged": True,
+                "coefficients": {
+                    name: 0.0 for name in _shared.FEATURE_NAMES
+                },
+            }
+            if config.temperature_procedure is not None:
+                summary["temperature_detail"] = {
+                    "procedure": config.temperature_procedure,
+                    "temperature_oof_all": 0.5,
+                    "folds_used": [1],
+                    "n_rows_used": 1,
+                }
+            summaries.append(summary)
+        predictions = pd.DataFrame(
+            records, columns=list(region_splits.PREDICTION_COLUMNS)
+        )
+        return {
+            "predictions": predictions,
+            "windows": summaries,
+            "feature_seconds": 0.0,
+        }
+
+    monkeypatch.setattr(
+        region_splits, "run_rolling_evaluation", fake_run
+    )
+    default_ckpt = driver.run_generic_arm(
+        target,
+        "W",
+        0.3,
+        prepared=prepared,
+        checkpoint_dir=tmp_path / "ckpt",
+        git_head="toy",
+        inputs_sha256={"x": "y"},
+    )
+    assert captured[0][0] == "t25_late__W__l2_0p3"
+    assert captured[0][2] is None
+    assert "cell" not in captured[0][3]
+    assert "temperature_procedure" not in captured[0][3]
+    assert "temperature_procedure" not in default_ckpt["params"]
+    assert (
+        tmp_path / "ckpt" / "t25_late__W__l2_0p3.json"
+    ).exists()
+    custom_ckpt = driver.run_generic_arm(
+        target,
+        "W",
+        0.3,
+        prepared=prepared,
+        checkpoint_dir=tmp_path / "ckpt",
+        git_head="toy",
+        inputs_sha256={"x": "y"},
+        temperature_procedure="oof_last2",
+        config_name="t25_late__W__l0p3_last2",
+    )
+    assert captured[1][0] == "t25_late__W__l0p3_last2"
+    assert captured[1][1] == 0.3
+    assert captured[1][2] == "oof_last2"
+    assert captured[1][3]["cell"] == "t25_late__W__l0p3_last2"
+    assert (
+        captured[1][3]["temperature_procedure"] == "oof_last2"
+    )
+    assert custom_ckpt["params"]["temperature_procedure"] == (
+        "oof_last2"
+    )
+    assert custom_ckpt["window_detail"][0][
+        "temperature_detail"
+    ]["procedure"] == "oof_last2"
+    assert (
+        tmp_path / "ckpt" / "t25_late__W__l0p3_last2.json"
+    ).exists()
