@@ -122,6 +122,11 @@ CROSS_LOG_OFFSET_STEP = 0.005
 CROSS_LOG_OFFSET_HALF_STEPS = 600
 CROSS_SENSITIVITY_PRIOR_SDS = (0.25, 0.5, 1.0, math.inf)
 
+# M56b (task 164): the pre-registered prior SD on log T used by
+# ``fit_temperature_shrunk`` (the middle finite value of the existing
+# cross-temperature ladder).
+SHRUNK_TEMPERATURE_PRIOR_SD = 0.5
+
 # Decision F's documented grid defaults, recorded verbatim (do not
 # re-derive): the coarse grid spans geomspace(0.05, 20.0, 97) plus an
 # explicit 1.0; the fine grid is 61 points over [T0/1.5, T0*1.5]
@@ -842,6 +847,84 @@ def fit_cross_temperature(
         "prior_sd": prior_out,
         "nll_cross_at_base": float(data[zero_idx]),
         "nll_cross_at_fit": float(data[best_idx]),
+    }
+
+
+def fit_temperature_shrunk(
+    etas: np.ndarray,
+    thresholds_per_row: np.ndarray,
+    y: np.ndarray,
+    prior_sd: float = SHRUNK_TEMPERATURE_PRIOR_SD,
+    t_min: float = _DEFAULT_T_MIN,
+    t_max: float = _DEFAULT_T_MAX,
+) -> dict:
+    """Fit a MAP log-T temperature shrunk toward 1 (M56b, task 164).
+
+    Minimises the penalised objective ``J(delta) = sum_i -log
+    P_{y_i}(eta_i, theta_i, e^delta) + delta^2 / (2 * sigma^2)`` over
+    every supplied OOF row, with the NLL summed (not averaged) and
+    ``sigma = prior_sd``. This delegates to
+    :func:`fit_cross_temperature` with all rows flagged as cross,
+    ``base_temperature = 1.0`` and the same ``t_min``/``t_max``, so the
+    grid (``np.arange(-600, 601) * 0.005`` restricted to
+    ``T in [t_min, t_max]``), the first-index-wins tie rule and the
+    ``prior_sd = math.inf`` (MLE) behaviour are inherited unchanged.
+    For the default ``prior_sd = 0.5`` the prior puts about 95% mass on
+    ``T in [exp(-2 * 0.5), exp(2 * 0.5)]`` around 1.
+
+    Args:
+        etas: The OOF linear predictors, ``(n,)`` floats; must be
+            non-empty.
+        thresholds_per_row: The per-row thresholds, ``(n, 3)`` floats
+            (each row's own fold model's thresholds during fitting).
+        y: The true outcome ordinals, ``(n,)`` ints in ``{0, 1, 2, 3}``.
+        prior_sd: Gaussian prior SD on ``log T``; a positive float or
+            ``math.inf`` for the unpenalised fit.
+        t_min: Lower temperature bound (default ``0.05``).
+        t_max: Upper temperature bound (default ``20.0``).
+
+    Returns:
+        A JSON-serializable dict with keys ``temperature`` (``e^delta*``
+        inside ``[t_min, t_max]``), ``n_calibration`` (the row count
+        ``n``), ``t_grid_min``, ``t_grid_max``,
+        ``calibration_nll_at_t1`` (the data NLL at ``delta = 0``, i.e.
+        ``T = 1``), ``calibration_nll_at_t_star`` (the data NLL at
+        ``delta*``, without the prior penalty), ``log_offset``
+        (``delta*``) and ``prior_sd`` (float, or the string ``"inf"``
+        for an infinite prior SD).
+
+    Raises:
+        ValueError: If ``etas`` (respectively ``y``) is empty, or if
+            the delegated :func:`fit_cross_temperature` validation
+            fails (shapes, ``y`` values, ``t_min``/``t_max`` range or
+            a non-positive/NaN/boolean ``prior_sd``; ``math.inf`` is
+            allowed).
+    """
+    etas_arr = np.asarray(etas, dtype=float).ravel()
+    if etas_arr.size == 0:
+        raise ValueError(
+            "cannot fit a shrunk temperature on an empty eta vector"
+        )
+    n_rows = int(etas_arr.shape[0])
+    fit = fit_cross_temperature(
+        etas_arr,
+        thresholds_per_row,
+        y,
+        np.ones(n_rows, dtype=bool),
+        1.0,
+        prior_sd,
+        t_min=t_min,
+        t_max=t_max,
+    )
+    return {
+        "temperature": float(fit["cross_temperature"]),
+        "n_calibration": n_rows,
+        "t_grid_min": float(t_min),
+        "t_grid_max": float(t_max),
+        "calibration_nll_at_t1": float(fit["nll_cross_at_base"]),
+        "calibration_nll_at_t_star": float(fit["nll_cross_at_fit"]),
+        "log_offset": float(fit["log_offset"]),
+        "prior_sd": fit["prior_sd"],
     }
 
 

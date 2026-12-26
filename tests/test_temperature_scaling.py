@@ -325,6 +325,158 @@ def _sample_temperature_model():
     )
 
 
+def test_fit_temperature_shrunk_delegates_to_cross_fit():
+    # With all rows flagged cross and base T=1 the MAP log-T fit is
+    # exactly fit_cross_temperature: same grid, same offset and the
+    # same returned data NLLs.
+    rng = np.random.default_rng(21)
+    n = 120
+    thresholds = np.tile(np.asarray([-0.5, 0.25, 1.0]), (n, 1))
+    etas = rng.normal(0.0, 1.5, size=n)
+    y = rng.integers(0, 4, size=n)
+    result = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y
+    )
+    cross = temperature_scaling.fit_cross_temperature(
+        etas,
+        thresholds,
+        y,
+        np.ones(n, dtype=bool),
+        1.0,
+        0.5,
+    )
+    assert result["temperature"] == cross["cross_temperature"]
+    assert result["log_offset"] == cross["log_offset"]
+    assert result["calibration_nll_at_t1"] == cross[
+        "nll_cross_at_base"
+    ]
+    assert result["calibration_nll_at_t_star"] == cross[
+        "nll_cross_at_fit"
+    ]
+    assert result["n_calibration"] == n
+    assert result["prior_sd"] == 0.5
+
+
+def test_fit_temperature_shrunk_keys_and_json_types():
+    # The returned dict carries exactly the documented keys with plain
+    # JSON-serialisable float/int/str values.
+    rng = np.random.default_rng(22)
+    n = 60
+    thresholds = np.tile(np.asarray([-0.3, 0.1, 0.6]), (n, 1))
+    etas = rng.normal(0.0, 1.0, size=n)
+    y = rng.integers(0, 4, size=n)
+    result = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y
+    )
+    assert set(result) == {
+        "temperature",
+        "n_calibration",
+        "t_grid_min",
+        "t_grid_max",
+        "calibration_nll_at_t1",
+        "calibration_nll_at_t_star",
+        "log_offset",
+        "prior_sd",
+    }
+    assert json.loads(json.dumps(result)) == result
+    assert result["t_grid_min"] == 0.05
+    assert result["t_grid_max"] == 20.0
+
+
+def test_fit_temperature_shrunk_inf_prior_matches_unpenalised():
+    # prior_sd=inf removes the penalty, so the fitted log T matches the
+    # two-stage-grid fit_temperature on the same synthetic data within
+    # half a log-offset grid step (0.005).
+    rng = np.random.default_rng(23)
+    n = 80
+    thresholds = np.tile(np.asarray([-0.4, 0.2, 0.8]), (n, 1))
+    etas = rng.normal(0.0, 2.0, size=n)
+    probs = [
+        temperature_scaling.predict_proba_with_temperature(
+            float(eta), thresholds[0], 2.0
+        )
+        for eta in etas
+    ]
+    y = np.asarray([rng.choice(4, p=row) for row in probs])
+    shrunk = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y, prior_sd=math.inf
+    )
+    grid = temperature_scaling.fit_temperature(etas, thresholds, y)
+    assert abs(
+        math.log(shrunk["temperature"]) - math.log(grid["temperature"])
+    ) <= 0.005
+
+
+def test_fit_temperature_shrunk_tiny_prior_sd_pins_t_to_one():
+    # An arbitrarily strong prior toward delta=0 makes the MAP offset
+    # exactly zero, so T is 1.0.
+    rng = np.random.default_rng(24)
+    n = 120
+    thresholds = np.tile(np.asarray([-0.5, 0.25, 1.0]), (n, 1))
+    etas = rng.normal(0.0, 2.0, size=n)
+    y = rng.integers(0, 4, size=n)
+    result = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y, prior_sd=1e-6
+    )
+    assert result["temperature"] == 1.0
+    assert result["log_offset"] == 0.0
+
+
+def test_fit_temperature_shrunk_larger_n_moves_toward_mle():
+    # The prior binds in proportion to how weakly the rows identify log
+    # T: replicating the same rows four times moves the shrunk T closer
+    # to the unpenalised MLE.
+    rng = np.random.default_rng(25)
+    n = 100
+    thresholds = np.tile(np.asarray([-0.5, 0.25, 1.0]), (n, 1))
+    etas = rng.normal(0.0, 2.0, size=n)
+    probs = [
+        temperature_scaling.predict_proba_with_temperature(
+            float(eta), thresholds[0], 2.0
+        )
+        for eta in etas
+    ]
+    y = np.asarray([rng.choice(4, p=row) for row in probs])
+    mle = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y, prior_sd=math.inf
+    )["temperature"]
+    small = temperature_scaling.fit_temperature_shrunk(
+        etas, thresholds, y
+    )["temperature"]
+    big = temperature_scaling.fit_temperature_shrunk(
+        np.tile(etas, 4), np.tile(thresholds, (4, 1)), np.tile(y, 4)
+    )["temperature"]
+    assert abs(math.log(big) - math.log(mle)) < abs(
+        math.log(small) - math.log(mle)
+    )
+
+
+def test_fit_temperature_shrunk_rejects_empty_input():
+    # An empty eta vector has no rows to fit; ValueError like
+    # fit_temperature.
+    with pytest.raises(ValueError, match="empty"):
+        temperature_scaling.fit_temperature_shrunk(
+            np.asarray([]),
+            np.empty((0, 3)),
+            np.asarray([], dtype=int),
+        )
+
+
+def test_fit_temperature_shrunk_rejects_bad_prior_sd():
+    # The delegated validation rejects booleans, NaN and non-positive
+    # prior SDs; math.inf is accepted (covered above).
+    rng = np.random.default_rng(26)
+    n = 20
+    thresholds = np.tile(np.asarray([-0.5, 0.25, 1.0]), (n, 1))
+    etas = rng.normal(0.0, 1.0, size=n)
+    y = rng.integers(0, 4, size=n)
+    for bad in (True, 0.0, -0.5, float("nan")):
+        with pytest.raises(ValueError, match="prior_sd"):
+            temperature_scaling.fit_temperature_shrunk(
+                etas, thresholds, y, prior_sd=bad
+            )
+
+
 def test_to_dict_from_dict_round_trip_and_json_serializable():
     # The full serialize/deserialize cycle must reproduce every field
     # exactly (the dataclass's numpy-array field compared elementwise),
