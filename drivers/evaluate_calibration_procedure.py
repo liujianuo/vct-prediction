@@ -569,7 +569,9 @@ def _check_g_r1x(r3_ckpt: Mapping, r1_ckpt: Mapping) -> None:
     Procedures never change fits: the ordinal probabilities must be
     bit-exact, every window's ``coefficients`` dict must be identical
     and ``temperature_detail.temperature_oof_all`` must equal the R1
-    window's ``temperature`` bit-exactly.
+    window's ``temperature`` bit-exactly. A config without a
+    procedure (BASE, ``oof_all``) carries no ``temperature_detail``
+    and its all-rows ``temperature`` field is compared instead.
 
     Args:
         r3_ckpt: One R3 checkpoint.
@@ -621,18 +623,23 @@ def _check_g_r1x(r3_ckpt: Mapping, r1_ckpt: Mapping) -> None:
             ctx=ctx,
         )
         detail = r3_entry.get("temperature_detail")
-        if not isinstance(detail, Mapping) or (
-            "temperature_oof_all" not in detail
+        if isinstance(detail, Mapping) and (
+            "temperature_oof_all" in detail
         ):
-            raise ValueError(
-                f"{ctx}: window_detail[{pos}] lacks "
-                "temperature_detail.temperature_oof_all"
-            )
-        r3_t_all = float(detail["temperature_oof_all"])
+            r3_t_all = float(detail["temperature_oof_all"])
+            field = "temperature_detail.temperature_oof_all"
+        else:
+            if "temperature" not in r3_entry:
+                raise ValueError(
+                    f"{ctx}: window_detail[{pos}] lacks both "
+                    "temperature_detail and temperature"
+                )
+            r3_t_all = float(r3_entry["temperature"])
+            field = "temperature"
         r1_t = float(r1_entry["temperature"])
         if r3_t_all != r1_t:
             raise ValueError(
-                f"{ctx}: window_detail[{pos}] temperature_oof_all "
+                f"{ctx}: window_detail[{pos}] {field} "
                 f"{r3_t_all!r} differs from R1 temperature {r1_t!r}"
             )
 
