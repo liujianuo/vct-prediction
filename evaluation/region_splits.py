@@ -924,7 +924,7 @@ def fit_window(
                     int(value)
                     for value in sorted(np.unique(fold_ids).tolist())
                 ],
-                "n_rows_used": int(len(assembled_df)),
+                "n_rows_used": len(assembled_df),
                 "prior_sd": shrunk_fit["prior_sd"],
                 "log_offset": float(shrunk_fit["log_offset"]),
             }

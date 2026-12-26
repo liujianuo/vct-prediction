@@ -1162,7 +1162,7 @@ def build_config_specs(
                 if isinstance(raw_lam, bool) or not isinstance(
                     raw_lam, (int, float)
                 ):
-                    raise ValueError(  # noqa: TRY004
+                    raise ValueError(
                         "temperature_procedure grid lambda must be "
                         "None or a finite positive real other than "
                         f"1.0, got {raw_lam!r}"
