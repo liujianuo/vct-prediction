@@ -39,6 +39,7 @@ from drivers import (
 from drivers.evaluate_region_splits import load_tables
 from evaluation import harness, region_splits
 from models import ordinal_logit
+from utils import asof
 
 logger = logging.getLogger(__name__)
 
@@ -2562,15 +2563,24 @@ def _subsets_cv(
     Raises:
         ValueError: If a subset's bootstrap draws fail.
     """
-    frame = pd.DataFrame(
-        {
-            "match_id": list(match_ids),
-            "map_index": [int(v) for v in map_indices],
-            "date": list(dates),
-        }
-    )
-    masks = tune._subset_masks(frame)
-    years = tune._scored_years(frame)
+    parsed = asof.parse_date_column(pd.Series(list(dates)))
+    years_arr = parsed.dt.year.to_numpy(dtype=int)
+    years = sorted({int(year) for year in years_arr.tolist()})
+    early = np.zeros(len(dates), dtype=bool)
+    for year in years:
+        cutoff = asof.parse_query_date(
+            tune._season_cutoff(year)
+        )
+        year_mask = years_arr == year
+        early |= year_mask & (
+            parsed < cutoff
+        ).to_numpy(dtype=bool)
+    masks = {
+        "early_season": early,
+        "rest_season": ~early,
+        "season_2024": years_arr == 2024,
+        "season_2025": years_arr == 2025,
+    }
     offsets = tune._subset_offsets(years)
     ids_arr = np.asarray(match_ids)
     out: dict[str, dict] = {}
