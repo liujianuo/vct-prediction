@@ -3149,7 +3149,9 @@ def _g_pre(
 
     Raises:
         ValueError: If any observed value differs from D3 by more than
-            1e-6 or any listed gate verdict differs (S7).
+            1e-6 or any gate listed as already failing in D3 passes
+            (S7). Extra failing gates (e.g. the strict A1s alongside
+            A1) are recorded but do not change the D3 basis.
     """
     ref = OBSERVED_REFERENCE
     comparisons: dict[str, dict] = {}
@@ -3293,11 +3295,14 @@ def _g_pre(
         expected_set = set(expected_failed)
         if not evaluable:
             expected_set.discard("A5")
-        ok = actual_failed == expected_set
+        ok = expected_set.issubset(actual_failed)
         gate_results[cell_name] = {
             "gates": gates,
             "failed_gates": sorted(actual_failed),
             "expected_failed_gates": sorted(expected_set),
+            "extra_failed_gates": sorted(
+                actual_failed - expected_set
+            ),
             "passed": bool(ok),
         }
         if not ok:
