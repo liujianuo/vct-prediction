@@ -1,11 +1,18 @@
 # Automatic metrics-summary regeneration after a promoted CI retrain
 # (roadmap task 167 D4). Triggered on Refresh workflow_run completion
 # only; the Refresh run uploads the world eval inputs as the
-# `world-eval-inputs` artifact on a promoted-retrain commit only. This
-# workflow is separate from Refresh: it has its own concurrency group,
-# never delays or blocks the live refresh, and is WARNING-only (a
-# failure surfaces as a ::warning:: and a step-summary line, never a red
-# status that looks like a live failure). It commits only
+# `world-eval-inputs` artifact on a promoted-retrain commit only. The
+# artifact is the exact promotion signal, so the source run conclusion
+# is not checked: a promoted retrain that is committed and uploaded
+# still needs its summary even if a later deploy-hook or notify step
+# fails the Refresh run. A `find` job (no concurrency group) checks
+# master, non-cadence and artifact presence; only when an artifact is
+# present does the `summarize` job run, holding the metrics-summary
+# concurrency group so non-promoted runs never cancel a pending
+# promoted one. This workflow is separate from Refresh: it never delays
+# or blocks the live refresh, and is WARNING-only (a failure surfaces
+# as a ::warning:: and a step-summary line, never a red status that
+# looks like a live failure). It commits only
 # data/world/metrics_summary.json; the next bot refresh embeds it.
 name: Metrics summary
 
@@ -20,16 +27,11 @@ permissions:
   actions: read
 
 jobs:
-  summarize:
-    if: "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'master' && !startsWith(github.event.workflow_run.display_title, 'Refresh: cadence')"
+  find:
+    if: "github.event.workflow_run.head_branch == 'master' && !startsWith(github.event.workflow_run.display_title, 'Refresh: cadence')"
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    continue-on-error: true
-    concurrency:
-      group: metrics-summary
-      cancel-in-progress: false
-    env:
-      DATASET_VERSION: world
+    outputs:
+      present: ${{ steps.find.outputs.present }}
     steps:
       - name: Find world-eval-inputs artifact
         id: find
@@ -47,9 +49,21 @@ jobs:
           fi
           echo "present=$present" >> "$GITHUB_OUTPUT"
 
+  summarize:
+    needs: find
+    if: needs.find.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    continue-on-error: true
+    concurrency:
+      group: metrics-summary
+      cancel-in-progress: false
+    env:
+      DATASET_VERSION: world
+    steps:
       - name: Check out repository
         id: checkout
-        if: steps.find.outputs.present == 'true'
+        if: needs.find.outputs.present == 'true'
         uses: actions/checkout@v5
         with:
           ref: master
@@ -57,19 +71,19 @@ jobs:
 
       - name: Set up Python
         id: setup-python
-        if: steps.find.outputs.present == 'true'
+        if: needs.find.outputs.present == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.10"
 
       - name: Install Python dependencies
         id: deps
-        if: steps.find.outputs.present == 'true'
+        if: needs.find.outputs.present == 'true'
         run: pip install -r requirements.txt
 
       - name: Download world-eval-inputs
         id: download
-        if: steps.find.outputs.present == 'true'
+        if: needs.find.outputs.present == 'true'
         uses: actions/download-artifact@v4
         with:
           name: world-eval-inputs
@@ -79,7 +93,7 @@ jobs:
 
       - name: Stage the evaluation inputs
         id: stage
-        if: steps.find.outputs.present == 'true'
+        if: needs.find.outputs.present == 'true'
         run: |
           artifact_dir="$RUNNER_TEMP/world-eval-inputs"
           superseded="false"
@@ -130,7 +144,7 @@ jobs:
 
       - name: Verify the training set
         id: trainset
-        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        if: needs.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
         run: |
           set +e
           "${PYTHON:-python}" -m drivers.check_training_set check \
@@ -147,7 +161,7 @@ jobs:
 
       - name: Regenerate the metrics summary
         id: metrics
-        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        if: needs.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
         timeout-minutes: 150
         env:
           PYTHON: python
@@ -157,7 +171,7 @@ jobs:
 
       - name: Guard tracked files
         id: guard
-        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        if: needs.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
         run: |
           changed="$(git status --porcelain --untracked-files=no \
             | awk '{print $2}')"
@@ -170,7 +184,7 @@ jobs:
 
       - name: Commit the regenerated metrics summary
         id: commit
-        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        if: needs.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email \

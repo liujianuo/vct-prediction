@@ -315,10 +315,10 @@ def test_permissions_exact():
     assert block == ["contents: write", "actions: read"]
 
 
-# the job gate, timeout, warning-only policy and concurrency are pinned.
+# the job gates, timeout, warning-only policy and concurrency are pinned.
 def test_job_settings():
     text = _load()
-    assert "github.event.workflow_run.conclusion == 'success'" in text
+    assert "github.event.workflow_run.conclusion" not in text
     assert "github.event.workflow_run.head_branch == 'master'" in text
     assert (
         "!startsWith(github.event.workflow_run.display_title, "
@@ -329,6 +329,27 @@ def test_job_settings():
     assert "group: metrics-summary" in text
     assert "cancel-in-progress: false" in text
     assert "group: refresh-predictions" not in text
+
+
+# find has no concurrency group and gates summarize on artifact presence.
+def test_job_split_find_and_summarize():
+    text = _load()
+    assert "\n  find:\n" in text
+    assert "\n  summarize:\n" in text
+    find_start = text.index("\n  find:\n")
+    sum_start = text.index("\n  summarize:\n")
+    assert find_start < sum_start
+    find_job = text[find_start:sum_start]
+    summarize_job = text[sum_start:]
+    assert "concurrency:" not in find_job
+    assert "outputs:" in find_job
+    assert "present: ${{ steps.find.outputs.present }}" in find_job
+    assert "needs: find" in summarize_job
+    assert "if: needs.find.outputs.present == 'true'" in summarize_job
+    assert "concurrency:" in summarize_job
+    assert "group: metrics-summary" in summarize_job
+    assert "continue-on-error: true" in summarize_job
+    assert "timeout-minutes: 180" in summarize_job
 
 
 # step ids appear in the intended order, and later steps are gated.
@@ -365,10 +386,10 @@ def test_step_id_order_and_gating():
         "stage",
     ):
         block = _step_block_by_id(text, step_id)
-        assert "if: steps.find.outputs.present == 'true'" in block
+        assert "if: needs.find.outputs.present == 'true'" in block
     for step_id in ("trainset", "metrics", "guard", "commit"):
         block = _step_block_by_id(text, step_id)
-        assert "steps.find.outputs.present == 'true'" in block
+        assert "needs.find.outputs.present == 'true'" in block
         assert "steps.stage.outputs.proceed == 'true'" in block
     assert "if: failure()" in _step_block_by_id(text, "report-failure")
 
