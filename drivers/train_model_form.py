@@ -26,6 +26,19 @@ Artifacts written per run into ``<output_dir>/<version>/`` (all with
   :func:`drivers.evaluate._ordinal_logit_temperature_factory` serve the
   extended feature set; see :func:`model_form_artifact`.
 
+The opt-in M56c (task 165) ``--temperature-procedure`` flag selects the
+M56b temperature procedure (``off``, ``oof_last2`` or ``oof_shrunk``)
+forwarded to :func:`evaluation.region_splits.fit_window`. It is only
+valid together with ``--artifact-dir`` so a procedure temperature can
+never land in the live model directory; when set, the run also writes a
+fourth artifact ``temperature_procedure.json`` (schema 1) into the
+artifact directory recording the procedure, ``temperature``,
+``temperature_oof_all``, ``folds_used``, ``n_rows_used``,
+``n_calibration``, the two calibration NLLs and the temperature grid
+bounds, and logs one extra INFO line. With the flag absent the run
+writes exactly the three artifacts above and logs the same line as
+before.
+
 Exit codes:
 
 - ``0`` -- always on success (a one-line summary is logged). Hard
@@ -57,6 +70,11 @@ logger = logging.getLogger(__name__)
 
 # The model_form.json artifact schema version (D2).
 MODEL_FORM_ARTIFACT_SCHEMA = 1
+
+# The temperature_procedure.json sidecar written only when the opt-in
+# --temperature-procedure flag is set (M56c, task 165).
+TEMPERATURE_PROCEDURE_FILENAME = "temperature_procedure.json"
+TEMPERATURE_PROCEDURE_SCHEMA = 1
 
 
 @dataclass(frozen=True)
@@ -376,6 +394,7 @@ def fit_model_form(
     *,
     initial_ratings=None,
     map_scope_policy: map_win_rate.MapScopePolicy | None = None,
+    temperature_procedure: str | None = None,
 ) -> region_splits.WindowFit:
     """Fit one model form's final model and OOF temperature.
 
@@ -405,19 +424,34 @@ def fit_model_form(
             default ``None``), forwarded to
             :func:`build_model_form_design`. ``None`` leaves output
             byte-identical.
+        temperature_procedure: Optional M56c (task 165) temperature
+            procedure name (keyword-only; default ``None``). One of
+            ``"off"``, ``"oof_last2"`` or ``"oof_shrunk"``. Forwarded
+            to :func:`evaluation.region_splits.fit_window` as the
+            ``temperature_procedure`` keyword argument only when not
+            ``None``, so the default call's keyword arguments stay
+            exactly as before and its output stays byte-identical.
+            When set, the returned fit's ``temperature``,
+            ``n_calibration``, calibration NLLs and grid bounds come
+            from the procedure's calibration fit and
+            ``temperature_detail`` holds its metadata.
 
     Returns:
         The :class:`evaluation.region_splits.WindowFit` holding the
         final model, the fitted temperature, the cross temperature (or
-        ``None``), the calibration NLLs, the OOF coverage and the
-        temperature grid metadata.
+        ``None``), the calibration NLLs, the OOF coverage, the
+        temperature grid metadata and (for a procedure) the
+        ``temperature_detail`` metadata.
 
     Raises:
         ValueError: If ``name`` is unknown (propagated from
             :func:`resolve_model_form`), the train split is empty
             (propagated from :func:`evaluation.harness.build_held_out_maps`),
-            or a feature/fit computation fails (propagated from
+            a feature/fit computation fails (propagated from
             :func:`models._shared.build_region_feature_matrix` /
+            :func:`evaluation.region_splits.fit_window`), or
+            ``temperature_procedure`` is not a supported procedure or
+            is combined with a cross-temperature form (propagated from
             :func:`evaluation.region_splits.fit_window`).
         KeyError: If a table lacks a required column (propagated from
             the harness / feature modules).
@@ -432,6 +466,9 @@ def fit_model_form(
         initial_ratings=initial_ratings,
         map_scope_policy=map_scope_policy,
     )
+    fit_kwargs: dict[str, object] = {}
+    if temperature_procedure is not None:
+        fit_kwargs["temperature_procedure"] = temperature_procedure
     return region_splits.fit_window(
         design.X,
         design.y,
@@ -443,6 +480,7 @@ def fit_model_form(
         penalty_weights=design.penalty_weights,
         row_is_cross=design.row_is_cross,
         cross_temperature_prior_sd=design.cross_temperature_prior_sd,
+        **fit_kwargs,
     )
 
 
@@ -491,12 +529,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default ``None`` meaning ``<output_dir>/tier2``),
         ``no_cold_start_prior`` (``bool`` flag), ``map_scope``
         (:class:`features.map_win_rate.MapScopePolicy | None`, default
-        ``None``) and ``artifact_dir`` (``str | None``, default
-        ``None`` meaning ``<output_dir>/<version>``).
+        ``None``), ``artifact_dir`` (``str | None``, default ``None``
+        meaning ``<output_dir>/<version>``) and
+        ``temperature_procedure`` (``str | None``, default ``None``;
+        one of
+        :data:`evaluation.region_splits.TEMPERATURE_PROCEDURES`).
 
     Raises:
         SystemExit: On invalid arguments (argparse's standard
-            behavior, e.g. a missing ``--version``).
+            behavior, e.g. a missing ``--version``, an unknown
+            ``--temperature-procedure`` choice, or
+            ``--temperature-procedure`` without ``--artifact-dir``).
     """
     parser = argparse.ArgumentParser(
         description=(
@@ -558,7 +601,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "<output-dir>/<version>)"
         ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--temperature-procedure",
+        choices=region_splits.TEMPERATURE_PROCEDURES,
+        default=None,
+        help=(
+            "opt-in M56c temperature procedure (off, oof_last2 or "
+            "oof_shrunk); requires --artifact-dir and also writes "
+            "temperature_procedure.json"
+        ),
+    )
+    args = parser.parse_args(argv)
+    if (
+        args.temperature_procedure is not None
+        and args.artifact_dir is None
+    ):
+        parser.error(
+            "--temperature-procedure requires --artifact-dir"
+        )
+    return args
 
 
 def _write_json(path: Path, obj: dict) -> None:
@@ -588,7 +649,7 @@ def _write_json(path: Path, obj: dict) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Train one model form end to end and write its three artifacts.
+    """Train one model form end to end and write its artifacts.
 
     Logging is configured first; the five input tables are loaded via
     the :mod:`drivers.evaluate` loaders; the form name is resolved via
@@ -597,6 +658,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ``temperature_scaling_model.json`` and ``model_form.json`` are
     written under ``<output_dir>/<version>/`` (or ``--artifact-dir``
     when given). One summary line is logged.
+
+    The temperature JSON is written from the ``WindowFit`` fields, so
+    when ``--temperature-procedure`` is set its ``temperature``,
+    ``n_calibration``, ``calibration_nll_at_t1`` and
+    ``calibration_nll_at_t_star`` are the procedure-consistent values
+    from the procedure's calibration fit; ``oof_coverage`` still
+    describes the all-rows out-of-fold assembly. In that case a fourth
+    artifact ``temperature_procedure.json`` is written into the
+    artifact directory and one extra INFO line logs the procedure, T,
+    T_all, the folds used and the rows used. With the flag absent
+    exactly the three artifacts are written, byte-identical to before.
 
     Args:
         argv: The argument list to parse (see :func:`parse_args`);
@@ -608,11 +680,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     Raises:
         ValueError: If ``--model-form`` is unknown (propagated from
             :func:`resolve_model_form`, not converted to a parser
-            error), or a feature/fit computation fails.
+            error), a feature/fit computation fails, or a
+            ``--temperature-procedure`` fit returns no
+            ``temperature_detail`` metadata.
         FileNotFoundError: If any of the five input tables is missing
             (propagated from the ``drivers.evaluate`` loaders).
-        KeyError: If any table lacks a required column.
-        OSError / TypeError: If an artifact cannot be written.
+        KeyError: If any table lacks a required column, or (procedure
+            runs) the fit's detail lacks an expected key.
+        OSError / TypeError: If an artifact cannot be written, or a
+            procedure fit lacks the required calibration fields.
     """
     args = parse_args(argv)
     logging.basicConfig(
@@ -656,6 +732,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         player_map_stats_df,
         initial_ratings=initial_ratings,
         map_scope_policy=args.map_scope,
+        temperature_procedure=args.temperature_procedure,
     )
     if args.artifact_dir is None:
         version_dir = output_dir / args.version
@@ -690,6 +767,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         version_dir / MODEL_FORM_FILENAME,
         model_form_artifact(name, map_scope_policy=args.map_scope),
     )
+    if args.temperature_procedure is not None:
+        detail = fit.temperature_detail
+        if detail is None:
+            raise ValueError(
+                "--temperature-procedure "
+                f"{args.temperature_procedure!r} returned no "
+                "temperature_detail metadata"
+            )
+        folds_used = [int(value) for value in detail["folds_used"]]
+        sidecar = {
+            "artifact": "temperature_procedure",
+            "schema": TEMPERATURE_PROCEDURE_SCHEMA,
+            "procedure": args.temperature_procedure,
+            "temperature": float(fit.temperature),
+            "temperature_oof_all": float(
+                detail["temperature_oof_all"]
+            ),
+            "folds_used": folds_used,
+            "n_rows_used": int(detail["n_rows_used"]),
+            "n_calibration": int(fit.n_calibration),
+            "calibration_nll_at_t1": float(
+                fit.calibration_nll_at_t1
+            ),
+            "calibration_nll_at_t_star": float(
+                fit.calibration_nll_at_t_star
+            ),
+            "t_grid_min": float(fit.t_grid_min),
+            "t_grid_max": float(fit.t_grid_max),
+        }
+        _write_json(
+            version_dir / TEMPERATURE_PROCEDURE_FILENAME,
+            sidecar,
+        )
+        logger.info(
+            "temperature procedure %s: T=%.6f T_all=%.6f folds=%s "
+            "rows=%d",
+            args.temperature_procedure,
+            sidecar["temperature"],
+            sidecar["temperature_oof_all"],
+            folds_used,
+            sidecar["n_rows_used"],
+        )
     logger.info(
         "trained model form %s on %d maps: converged=%s T=%.6f T_c=%s "
         "cold_start_priors=%d",

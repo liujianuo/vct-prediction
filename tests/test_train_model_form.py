@@ -1040,3 +1040,356 @@ def test_model_form_design_policy_changes_only_column_zero(monkeypatch):
     assert base.X.shape == scoped.X.shape
     assert np.array_equal(base.X[:, 1:], scoped.X[:, 1:])
     assert not np.array_equal(base.X[:, 0], scoped.X[:, 0])
+
+
+# --- M56c (task 165): opt-in --temperature-procedure ---------------------
+
+
+def _stub_main_loaders(monkeypatch):
+    """Patch the five table loaders with empty-frame stubs.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+
+    Returns:
+        Nothing.
+
+    Raises:
+        Nothing.
+    """
+    def fake_load(*args, **kwargs):
+        """Return an empty placeholder table for any loader call.
+
+        Args:
+            *args: Unused loader arguments.
+            **kwargs: Unused loader keyword arguments.
+
+        Returns:
+            An empty ``pandas.DataFrame``.
+
+        Raises:
+            Nothing.
+        """
+        return pd.DataFrame()
+
+    for name in (
+        "load_feature_matches_table",
+        "load_maps_table",
+        "load_labels_table",
+        "load_splits_table",
+        "load_player_map_stats_table",
+    ):
+        monkeypatch.setattr(train_model_form.evaluate, name, fake_load)
+
+
+def _stub_procedure_fit():
+    """Build a stub WindowFit carrying procedure metadata.
+
+    Args:
+        Nothing.
+
+    Returns:
+        A :class:`evaluation.region_splits.WindowFit` with
+        ``temperature_detail`` for ``oof_last2``.
+
+    Raises:
+        Nothing.
+    """
+    return region_splits.WindowFit(
+        model=_tiny_model(14),
+        temperature=1.25,
+        calibration_nll_at_t1=3.0,
+        calibration_nll_at_t_star=2.0,
+        oof_coverage={"covered_matches": 2},
+        cross_temperature=None,
+        n_calibration=7,
+        t_grid_min=0.05,
+        t_grid_max=20.0,
+        temperature_detail={
+            "procedure": "oof_last2",
+            "temperature_oof_all": 2.5,
+            "folds_used": [4, 5],
+            "n_rows_used": 7,
+        },
+    )
+
+
+# The default main argv passes temperature_procedure=None, forwards no
+# temperature_procedure kwarg to fit_window, and writes three files.
+def test_main_default_has_no_temperature_procedure(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_fit(*args, **kwargs):
+        """Capture the forwarded kwargs and return a stub WindowFit.
+
+        Args:
+            *args: Unused positional arguments.
+            **kwargs: Forwarded keyword arguments.
+
+        Returns:
+            A stub :class:`WindowFit` without procedure metadata.
+
+        Raises:
+            Nothing.
+        """
+        captured.update(kwargs)
+        return region_splits.WindowFit(
+            model=_tiny_model(14),
+            temperature=0.5,
+            calibration_nll_at_t1=10.0,
+            calibration_nll_at_t_star=9.0,
+            oof_coverage={},
+            n_calibration=2,
+            t_grid_min=0.05,
+            t_grid_max=20.0,
+        )
+
+    _stub_main_loaders(monkeypatch)
+    monkeypatch.setattr(train_model_form, "fit_model_form", fake_fit)
+    out = tmp_path / "out"
+    art = tmp_path / "art"
+    rc = train_model_form.main(
+        [
+            "--version",
+            "world",
+            "--output-dir",
+            str(out),
+            "--artifact-dir",
+            str(art),
+        ]
+    )
+    assert rc == 0
+    assert captured["temperature_procedure"] is None
+    assert sorted(path.name for path in art.iterdir()) == [
+        "model_form.json",
+        "ordinal_logit_model.json",
+        "temperature_scaling_model.json",
+    ]
+
+
+# fit_model_form forwards no temperature_procedure kwarg to fit_window
+# when the argument is omitted, and forwards the string when set.
+def test_fit_model_form_forwards_temperature_procedure_only_when_set(
+    monkeypatch,
+):
+    from evaluation import harness
+
+    rows = pd.DataFrame(
+        {
+            "match_id": ["m1"],
+            "map_index": [0],
+            "date": ["2026-01-01"],
+            "team1_id": ["a"],
+            "team2_id": ["b"],
+            "map_name": ["Ascent"],
+            "outcome_ordinal": [0],
+        }
+    )
+    matches_df = pd.DataFrame(
+        {
+            "match_id": ["m1"],
+            "date": ["2026-01-01"],
+            "team1_id": ["a"],
+            "team2_id": ["b"],
+        }
+    )
+    splits_df = pd.DataFrame(
+        {"match_id": ["m1"], "split": ["train"]}
+    )
+    seen = []
+
+    def fake_held_out(matches_df, maps_df, labels_df, splits_df,
+                      split="test"):
+        """Return the single synthetic trainer row.
+
+        Args:
+            matches_df: Unused matches table.
+            maps_df: Unused maps table.
+            labels_df: Unused labels table.
+            splits_df: Unused splits table.
+            split: Unused split name.
+
+        Returns:
+            The synthetic one-row frame.
+
+        Raises:
+            Nothing.
+        """
+        return rows
+
+    def fake_matrix(rows_df, matches_df, maps_df, pms_df, spec):
+        """Return a (1, 14) zero design matrix.
+
+        Args:
+            rows_df: The synthetic row table.
+            matches_df: Unused matches table.
+            maps_df: Unused maps table.
+            pms_df: Unused player-map-stats table.
+            spec: The requested region spec.
+
+        Returns:
+            A ``(1, 14)`` array of zeros.
+
+        Raises:
+            Nothing.
+        """
+        return np.zeros((len(rows_df), 14), dtype=float)
+
+    def fake_fit_window(
+        X, y, ids, mask, train_matches_df, l2_lambda, **kwargs
+    ):
+        """Record the keyword arguments and return a stub fit.
+
+        Args:
+            X: The design matrix.
+            y: The outcome ordinals.
+            ids: The row match ids.
+            mask: The train mask.
+            train_matches_df: The fold match table.
+            l2_lambda: The L2 strength.
+            **kwargs: The remaining keyword arguments.
+
+        Returns:
+            A stub :class:`WindowFit`.
+
+        Raises:
+            Nothing.
+        """
+        seen.append(dict(kwargs))
+        return region_splits.WindowFit(
+            model=_tiny_model(14),
+            temperature=0.5,
+            calibration_nll_at_t1=10.0,
+            calibration_nll_at_t_star=9.0,
+            oof_coverage={},
+        )
+
+    monkeypatch.setattr(harness, "build_held_out_maps", fake_held_out)
+    monkeypatch.setattr(
+        _shared, "build_region_feature_matrix", fake_matrix
+    )
+    monkeypatch.setattr(region_splits, "fit_window", fake_fit_window)
+    empty_df = pd.DataFrame()
+    train_model_form.fit_model_form(
+        "m56_l2_0p1",
+        matches_df,
+        empty_df,
+        labels_df=empty_df,
+        splits_df=splits_df,
+        player_map_stats_df=None,
+    )
+    assert "temperature_procedure" not in seen[0]
+    train_model_form.fit_model_form(
+        "m56_l2_0p1",
+        matches_df,
+        empty_df,
+        labels_df=empty_df,
+        splits_df=splits_df,
+        player_map_stats_df=None,
+        temperature_procedure="oof_last2",
+    )
+    assert seen[1]["temperature_procedure"] == "oof_last2"
+
+
+# The flag forwards the procedure and writes the D3 sidecar; the
+# temperature JSON uses the WindowFit fields.
+def test_main_temperature_procedure_writes_sidecar(
+    tmp_path, monkeypatch
+):
+    captured = {}
+
+    def fake_fit(*args, **kwargs):
+        """Capture the forwarded kwargs and return a procedure fit.
+
+        Args:
+            *args: Unused positional arguments.
+            **kwargs: Forwarded keyword arguments.
+
+        Returns:
+            The stub procedure :class:`WindowFit`.
+
+        Raises:
+            Nothing.
+        """
+        captured.update(kwargs)
+        return _stub_procedure_fit()
+
+    _stub_main_loaders(monkeypatch)
+    monkeypatch.setattr(train_model_form, "fit_model_form", fake_fit)
+    out = tmp_path / "out"
+    art = tmp_path / "art"
+    rc = train_model_form.main(
+        [
+            "--version",
+            "world",
+            "--output-dir",
+            str(out),
+            "--model-form",
+            "m56_l2_0p1",
+            "--temperature-procedure",
+            "oof_last2",
+            "--artifact-dir",
+            str(art),
+        ]
+    )
+    assert rc == 0
+    assert captured["temperature_procedure"] == "oof_last2"
+    assert not (out / "world").exists()
+    sidecar = json.loads(
+        (
+            art / train_model_form.TEMPERATURE_PROCEDURE_FILENAME
+        ).read_text(encoding="utf-8")
+    )
+    assert sidecar == {
+        "artifact": "temperature_procedure",
+        "schema": 1,
+        "procedure": "oof_last2",
+        "temperature": 1.25,
+        "temperature_oof_all": 2.5,
+        "folds_used": [4, 5],
+        "n_rows_used": 7,
+        "n_calibration": 7,
+        "calibration_nll_at_t1": 3.0,
+        "calibration_nll_at_t_star": 2.0,
+        "t_grid_min": 0.05,
+        "t_grid_max": 20.0,
+    }
+    temp = json.loads(
+        (art / "temperature_scaling_model.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert temp["temperature"] == 1.25
+    assert temp["n_calibration"] == 7
+    assert temp["calibration_nll_at_t1"] == 3.0
+    assert temp["calibration_nll_at_t_star"] == 2.0
+
+
+# The flag without --artifact-dir is a usage error (exit 2).
+def test_main_temperature_procedure_requires_artifact_dir():
+    with pytest.raises(SystemExit) as excinfo:
+        train_model_form.parse_args(
+            [
+                "--version",
+                "world",
+                "--temperature-procedure",
+                "oof_last2",
+            ]
+        )
+    assert excinfo.value.code == 2
+
+
+# An unknown --temperature-procedure value is a usage error (exit 2).
+def test_main_temperature_procedure_unknown_exits_2():
+    with pytest.raises(SystemExit) as excinfo:
+        train_model_form.parse_args(
+            [
+                "--version",
+                "world",
+                "--artifact-dir",
+                "art",
+                "--temperature-procedure",
+                "bogus",
+            ]
+        )
+    assert excinfo.value.code == 2
