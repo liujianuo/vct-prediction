@@ -162,7 +162,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     ``model_form.name``, or ``None`` when the sidecar is absent; a
     mismatch raises ``ValueError`` naming both and writes nothing), the
     summary is validated
-    (:func:`presentation.metrics.validate_metrics_summary`), the file is
+    (:func:`presentation.metrics.validate_metrics_summary`; before
+    writing, when both the per-map ordinal report and the series report
+    carry the ``cold_start_priors`` block their ``applied`` values must
+    agree, so a summary can never mix flat and prior-aware scoring, else
+    a ``ValueError`` naming both is raised and nothing is written; when
+    either block is absent a single INFO line notes the skipped legacy
+    check), the file is
     written as ``<output_dir>/<version>/metrics_summary.json``
     (``json.dumps(..., indent=2, sort_keys=True)`` plus a trailing
     newline), and one INFO summary line is logged.
@@ -180,9 +186,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         KeyError: If a source key path is missing from a report.
         TypeError: If a report node is not a mapping.
         ValueError: If a report value is malformed, the assembled
-            summary fails validation, or the summary's
-            ``map_model_form`` does not equal the live sidecar's model
-            form name (message names both); also propagated from
+            summary fails validation, the summary's ``map_model_form``
+            does not equal the live sidecar's model form name (message
+            names both), or the per-map and series reports disagree on
+            ``cold_start_priors.applied`` (message names both; nothing
+            written); also propagated from
             :func:`drivers.evaluate.load_model_form_artifact` if
             ``model_form.json`` exists but fails validation.
         OSError: If a report or the summary cannot be read/written.
@@ -220,6 +228,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{summary_form!r} but the live sidecar model form is "
             f"{live_form!r}; re-run the evaluation drivers for "
             f"{args.version!r} or remove the stale reports"
+        )
+    per_map_priors = reports[
+        "eval_report_ordinal_logit_temperature.json"
+    ].get("cold_start_priors")
+    series_priors = reports["series_evaluation_report.json"].get(
+        "cold_start_priors"
+    )
+    if per_map_priors is not None and series_priors is not None:
+        per_map_applied = bool(per_map_priors.get("applied"))
+        series_applied = bool(series_priors.get("applied"))
+        if per_map_applied != series_applied:
+            raise ValueError(
+                "metrics summary would mix flat and prior-aware "
+                "scoring: per-map report cold_start_priors.applied="
+                f"{per_map_applied} but series report "
+                f"cold_start_priors.applied={series_applied}; re-run "
+                f"both evaluation drivers for {args.version!r} with the "
+                "same --no-cold-start-prior setting"
+            )
+    else:
+        logger.info(
+            "cold_start_priors provenance missing from at least one of "
+            "the per-map/series reports; skipping the scoring-mode "
+            "consistency check"
         )
     metrics.validate_metrics_summary(summary)
 

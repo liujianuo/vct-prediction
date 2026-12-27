@@ -220,3 +220,73 @@ def test_main_mismatched_model_form_raises_naming_both(tmp_path):
     with pytest.raises(ValueError, match="m48_other.*m48_sep_wide"):
         sm.main(["--output-dir", str(tmp_path), "--version", "v1"])
     assert not (tmp_path / "v1" / metrics.SUMMARY_FILENAME).exists()
+
+
+def _rewrite_reports(tmp_path, version, reports):
+    """Rewrite the source report files from a mutable report dict.
+
+    Args:
+        tmp_path: The pytest temporary directory.
+        version: The version subdirectory name.
+        reports: Mapping of filename to the report dict to write.
+
+    Returns:
+        Nothing.
+
+    Raises:
+        OSError: If a file cannot be written.
+    """
+    for filename, report in reports.items():
+        path = tmp_path / version / filename
+        path.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+
+# mismatched cold_start_priors.applied raises and writes nothing.
+def test_main_mixed_scoring_modes_raises_and_writes_nothing(tmp_path):
+    reports = _write_reports(tmp_path)
+    reports["eval_report_ordinal_logit_temperature.json"][
+        "cold_start_priors"
+    ] = {"applied": True, "n_keys": 15}
+    reports["series_evaluation_report.json"]["cold_start_priors"] = {
+        "applied": False,
+        "n_keys": 0,
+    }
+    _rewrite_reports(tmp_path, "v1", reports)
+    with pytest.raises(ValueError, match="True.*False"):
+        sm.main(["--output-dir", str(tmp_path), "--version", "v1"])
+    assert not (tmp_path / "v1" / metrics.SUMMARY_FILENAME).exists()
+
+
+# matching cold_start_priors.applied (both True) writes the summary.
+def test_main_matching_prior_aware_reports_write_summary(tmp_path):
+    reports = _write_reports(tmp_path)
+    reports["eval_report_ordinal_logit_temperature.json"][
+        "cold_start_priors"
+    ] = {"applied": True, "n_keys": 15}
+    reports["series_evaluation_report.json"]["cold_start_priors"] = {
+        "applied": True,
+        "n_keys": 15,
+    }
+    _rewrite_reports(tmp_path, "v1", reports)
+    code = sm.main(["--output-dir", str(tmp_path), "--version", "v1"])
+    assert code == 0
+    assert (tmp_path / "v1" / metrics.SUMMARY_FILENAME).exists()
+
+
+# one report missing the block skips the check and writes the summary.
+def test_main_one_prior_block_missing_skips_check(tmp_path, caplog):
+    reports = _write_reports(tmp_path)
+    reports["eval_report_ordinal_logit_temperature.json"][
+        "cold_start_priors"
+    ] = {"applied": True, "n_keys": 15}
+    _rewrite_reports(tmp_path, "v1", reports)
+    import logging
+
+    caplog.set_level(logging.INFO)
+    code = sm.main(["--output-dir", str(tmp_path), "--version", "v1"])
+    assert code == 0
+    assert (tmp_path / "v1" / metrics.SUMMARY_FILENAME).exists()
+    assert "skipping the scoring-mode" in caplog.text

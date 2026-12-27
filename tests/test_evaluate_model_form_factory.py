@@ -497,10 +497,20 @@ def _run_stubbed_evaluate_main(
     monkeypatch.setattr(evaluate, "load_maps_table", _loader)
     monkeypatch.setattr(evaluate, "load_labels_table", _loader)
     monkeypatch.setattr(evaluate, "load_splits_table", _loader)
+    monkeypatch.setattr(
+        evaluate, "load_player_map_stats_table", _loader
+    )
     monkeypatch.setitem(
         evaluate.MODEL_REGISTRY,
         model_name,
-        lambda output_dir, version_name: None,
+        lambda output_dir, version_name, **_kwargs: None,
+    )
+    from drivers import cold_start_priors as csp
+
+    monkeypatch.setattr(
+        csp,
+        "in_corpus_initial_ratings_soft",
+        lambda *args, **kwargs: None,
     )
     monkeypatch.setattr(
         evaluate.harness, "build_held_out_maps", lambda *args, **kwargs: None

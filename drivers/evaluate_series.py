@@ -25,7 +25,11 @@ validates):
   ``models.ordinal_logit.make_model_fn`` closure on the fitted
   ``ordinal_logit_model.json`` + ``player_map_stats.parquet`` when no
   ``model_form.json`` sidecar exists, else the temperature-scaled
-  model-form serving closure) and the
+  model-form serving closure scored with the M55c2 in-corpus
+  cold-start priors by default, via
+  :func:`drivers.cold_start_priors.in_corpus_initial_ratings_soft`
+  with ``context="evaluate_series"``; ``--no-cold-start-prior``
+  opts out and scores flat) and the
   *real fitted* Stage-1 veto-step predictors
   (``models.conditional_logit_ban.make_veto_step_predictor_fn`` /
   ``models.conditional_logit_pick.make_veto_step_predictor_fn`` on
@@ -96,7 +100,9 @@ Artifact written per run (scoped by dataset version):
   ``"flat_series_baseline"``, ``"deltas_vs_flat_series_baseline"``)
   plus the provenance keys ``"n_samples"`` and ``"seed"`` (so the
   report is self-describing and reproducible without cross-referencing
-  the invocation command), written with
+  the invocation command). On the model-form path only it also carries
+  ``map_model_form`` and the ``cold_start_priors`` block
+  ``{"applied": bool, "n_keys": int}``. Written with
   ``json.dumps(..., indent=2, sort_keys=True)`` plus a trailing
   newline (the repo-wide convention).
 
@@ -117,7 +123,7 @@ from pathlib import Path
 
 import numpy as np
 
-from drivers import evaluate
+from drivers import cold_start_priors, evaluate
 from evaluation import series_evaluation, veto_marginalized_series
 from models import conditional_logit_ban, conditional_logit_pick, ordinal_logit
 from utils.table_io import DEFAULT_OUTPUT_DIR
@@ -275,18 +281,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             touching the process-wide ``sys.argv``.
 
     Returns:
-        An ``argparse.Namespace`` with four attributes: ``version``
+        An ``argparse.Namespace`` with six attributes: ``version``
         (``str``, the input/output subdirectory name, default
         ``"v1"``), ``output_dir`` (``str``, the parent directory the
-        version subdirectory lives under, default ``"data"``), and the
+        version subdirectory lives under, default ``"data"``), the
         two M31 reproducibility knobs from plan assumption 5:
         ``n_samples`` (``int``, the M29 walks sampled per held-out
         series, default :data:`DEFAULT_N_SAMPLES` — the measured
         wall-clock choice documented in the module docstring) and
         ``seed`` (``int``, the ``numpy.random.default_rng`` seed for
-        the whole run, default :data:`DEFAULT_SEED`). Together they
-        locate the four input tables, the three fitted model artifacts,
-        and the output artifact
+        the whole run, default :data:`DEFAULT_SEED`), ``tier2_dir``
+        (``str | None``, default ``None`` meaning
+        ``<output_dir>/tier2``) and ``no_cold_start_prior`` (``bool``
+        flag, default ``False``; score flat instead of applying the
+        M55c2 in-corpus cold-start priors). Together they locate the
+        four input tables, the three fitted model artifacts, and the
+        output artifact
         ``<output_dir>/<version>/series_evaluation_report.json``.
 
     Raises:
@@ -339,6 +349,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             f"byte-identical reproducibility (default: {DEFAULT_SEED})"
         ),
     )
+    parser.add_argument(
+        "--tier2-dir",
+        default=None,
+        help=(
+            "directory holding the compact tier-2 artifact "
+            "(default: <output-dir>/tier2)"
+        ),
+    )
+    parser.add_argument(
+        "--no-cold-start-prior",
+        action="store_true",
+        help=(
+            "score flat (skip the M55c2 in-corpus cold-start priors)"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -356,7 +381,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     :func:`drivers.evaluate.harness_map_model_fn` — the raw
     :func:`models.ordinal_logit.make_model_fn` closure when no
     ``model_form.json`` sidecar exists, else the temperature-scaled
-    model-form serving closure; ``predictor_fn_by_action`` =
+    model-form serving closure scored with the M55c2 in-corpus
+    cold-start priors by default, ``context="evaluate_series"``, and
+    flat under ``--no-cold-start-prior``; ``predictor_fn_by_action`` =
     the ban/pick conditional-logit
     ``make_veto_step_predictor_fn`` closures), a single
     ``numpy.random.default_rng(args.seed)`` is constructed and passed
@@ -376,8 +403,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     the two-arm report is built
     (:func:`evaluation.series_evaluation.build_series_multi_arm_report`
     with ``baseline_arm="flat_series_baseline"``), the ``n_samples`` /
-    ``seed`` provenance keys are merged in (plan assumption 5), the
-    artifact is written as
+    ``seed`` provenance keys are merged in (plan assumption 5), on the
+    model-form path the ``map_model_form`` and ``cold_start_priors``
+    provenance keys are added, the artifact is written as
     ``<output_dir>/<version>/series_evaluation_report.json``
     (``json.dumps(..., indent=2, sort_keys=True)`` plus a trailing
     newline), and a one-line summary is logged: per-``best_of``
@@ -450,11 +478,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     # the Stage-2 four-way map model, and the fitted M27/M28
     # conditional-logit closures as the Stage-1 ban/pick veto-step
     # predictors.
+    form_artifact = evaluate.load_model_form_artifact(
+        output_dir, args.version
+    )
+    initial_ratings = None
+    if form_artifact is not None and not args.no_cold_start_prior:
+        tier2_dir = (
+            Path(args.tier2_dir)
+            if args.tier2_dir is not None
+            else output_dir / "tier2"
+        )
+        initial_ratings = (
+            cold_start_priors.in_corpus_initial_ratings_soft(
+                matches_df,
+                maps_df,
+                player_map_stats_df,
+                tier2_dir,
+                context="evaluate_series",
+            )
+        )
     map_model_fn, form_name = evaluate.harness_map_model_fn(
         output_dir,
         args.version,
         ordinal_model,
         player_map_stats_df,
+        initial_ratings=initial_ratings,
     )
     predictor_fn_by_action = {
         "ban": conditional_logit_ban.make_veto_step_predictor_fn(ban_model),
@@ -498,6 +546,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     report["seed"] = args.seed
     if form_name is not None:
         report["map_model_form"] = form_name
+        cold_block = {
+            "applied": bool(initial_ratings),
+            "n_keys": len(initial_ratings or {}),
+        }
+        report["cold_start_priors"] = cold_block
+        logger.info(
+            "cold_start_priors applied=%s n_keys=%d",
+            cold_block["applied"],
+            cold_block["n_keys"],
+        )
 
     artifact_path = (
         output_dir / args.version / "series_evaluation_report.json"

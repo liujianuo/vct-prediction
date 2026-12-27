@@ -28,7 +28,11 @@ re-running with a different model does not clobber the previous one):
   ``ordinal_logit_temperature`` and the ``model_form.json`` sidecar is
   present, the report also carries the top-level provenance key
   ``map_model_form`` with the sidecar's ``model_form.name`` (the
-  design the report describes); without the sidecar the key is absent.
+  design the report describes) and, on the model-form path only, the
+  ``cold_start_priors`` block ``{"applied": bool, "n_keys": int}``
+  recording whether the M55c2 in-corpus cold-start priors were applied
+  (the default for the promoted/gated model; ``--no-cold-start-prior``
+  scores flat). Without the sidecar both keys are absent.
 
 Exit codes:
 
@@ -851,6 +855,8 @@ def harness_map_model_fn(
     version: str,
     ordinal_model: ordinal_logit.OrdinalLogitModel,
     player_map_stats_df: pd.DataFrame,
+    *,
+    initial_ratings: Mapping[str, float] | None = None,
 ) -> tuple[harness.ModelFn, str | None]:
     """Resolve the map-model function an evaluation harness should score.
 
@@ -877,6 +883,13 @@ def harness_map_model_fn(
             used only on the no-sidecar raw path.
         player_map_stats_df: The loaded ``player_map_stats`` table the
             model closure needs.
+        initial_ratings: Optional mapping from feature key to a
+            cold-start starting Elo (M55c2, keyword-only; default
+            ``None``). Forwarded to
+            :func:`model_form_model_fn_from_dir` on the model-form path
+            only when the mapping is non-empty (else the exact
+            historical call); the raw path ignores it. ``None`` or
+            empty is bit-identical to today.
 
     Returns:
         A ``(model_fn, form_name)`` pair. On the historical path,
@@ -902,6 +915,8 @@ def harness_map_model_fn(
         FileNotFoundError: If the sidecar exists but a required model
             JSON file is missing (propagated from
             :func:`model_form_model_fn_from_dir`).
+        TypeError: If ``initial_ratings`` is a non-empty non-mapping
+            (propagated from :func:`model_form_model_fn_from_dir`).
     """
     form_artifact = load_model_form_artifact(output_dir, version)
     if form_artifact is None:
@@ -912,9 +927,16 @@ def harness_map_model_fn(
             None,
         )
     model_path = Path(output_dir) / version
-    model_fn = model_form_model_fn_from_dir(
-        model_path, player_map_stats_df
-    )
+    if initial_ratings:
+        model_fn = model_form_model_fn_from_dir(
+            model_path,
+            player_map_stats_df,
+            initial_ratings=initial_ratings,
+        )
+    else:
+        model_fn = model_form_model_fn_from_dir(
+            model_path, player_map_stats_df
+        )
     return model_fn, form_artifact["model_form"]["name"]
 
 
@@ -1096,7 +1118,12 @@ def _model_form_model_fn(
     return model_fn
 
 
-def _ordinal_logit_temperature_factory(output_dir: Path, version: str) -> harness.ModelFn:
+def _ordinal_logit_temperature_factory(
+    output_dir: Path,
+    version: str,
+    *,
+    initial_ratings: Mapping[str, float] | None = None,
+) -> harness.ModelFn:
     """Load the calibrated (temperature-scaled) M20 artifact pair and wrap them.
 
     The stateful factory for M24's temperature-scaled ordinal logit: it
@@ -1140,6 +1167,11 @@ def _ordinal_logit_temperature_factory(output_dir: Path, version: str) -> harnes
         output_dir: The parent directory the version subdirectory
             lives under (e.g. ``Path("data")``).
         version: The dataset version subdirectory name (e.g. ``"v1"``).
+        initial_ratings: Optional mapping from feature key to a
+            cold-start starting Elo (M55c2, keyword-only; default
+            ``None``). Forwarded to :func:`_model_form_model_fn` only
+            on the model-form branch; the raw 13-feature branch ignores
+            it. ``None`` or empty is bit-identical to today.
 
     Returns:
         A model function (the 6-argument generic shape) that predicts
@@ -1160,9 +1192,16 @@ def _ordinal_logit_temperature_factory(output_dir: Path, version: str) -> harnes
             shape-inconsistent (propagated from the two ``from_dict``
             functions), if ``model_form.json`` exists but fails
             validation (propagated from
-            :func:`load_model_form_artifact`), or if the model-form
+            :func:`load_model_form_artifact`), if the model-form
             feature names do not match the region spec or the base
-            model (propagated from :func:`_model_form_model_fn`).
+            model (propagated from :func:`_model_form_model_fn`), or if
+            an ``initial_ratings`` value is invalid (propagated from
+            ``features.elo._validate_initial_ratings`` on the
+            model-form branch).
+        TypeError: If ``initial_ratings`` is not a mapping or has a
+            non-string key (propagated from
+            ``features.elo._validate_initial_ratings`` on the
+            model-form branch).
         KeyError: If either artifact dict lacks a required key
             (propagated from the two ``from_dict`` functions).
     """
@@ -1184,7 +1223,11 @@ def _ordinal_logit_temperature_factory(output_dir: Path, version: str) -> harnes
     form_artifact = load_model_form_artifact(output_dir, version)
     if form_artifact is not None:
         return _model_form_model_fn(
-            base_model, temp_model, player_map_stats_df, form_artifact
+            base_model,
+            temp_model,
+            player_map_stats_df,
+            form_artifact,
+            initial_ratings=initial_ratings,
         )
 
     def model_fn(
@@ -1281,12 +1324,16 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             touching the process-wide ``sys.argv``.
 
     Returns:
-        An ``argparse.Namespace`` with three attributes: ``version``
+        An ``argparse.Namespace`` with five attributes: ``version``
         (``str``, the input/output subdirectory name, default
         ``"v1"``), ``output_dir`` (``str``, the parent directory the
-        version subdirectory lives under, default ``"data"``), and
+        version subdirectory lives under, default ``"data"``),
         ``model`` (``str``, the registered model name to evaluate,
-        default ``"four_way_baseline"``). Together they locate the
+        default ``"four_way_baseline"``), ``tier2_dir`` (``str | None``,
+        default ``None`` meaning ``<output_dir>/tier2``) and
+        ``no_cold_start_prior`` (``bool`` flag, default ``False``;
+        score flat instead of applying the M55c2 in-corpus cold-start
+        priors). Together they locate the
         input tables under ``<output_dir>/<version>/*.parquet``
         (``matches``/``maps``/``labels``/``splits`` always, plus
         ``player_map_stats`` for the fitted ``ordinal_logit``/
@@ -1334,6 +1381,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "registered model name to evaluate (default: "
             "four_way_baseline; choices: "
             f"{', '.join(sorted(MODEL_REGISTRY))})"
+        ),
+    )
+    parser.add_argument(
+        "--tier2-dir",
+        default=None,
+        help=(
+            "directory holding the compact tier-2 artifact "
+            "(default: <output-dir>/tier2)"
+        ),
+    )
+    parser.add_argument(
+        "--no-cold-start-prior",
+        action="store_true",
+        help=(
+            "score flat (skip the M55c2 in-corpus cold-start priors)"
         ),
     )
     return parser.parse_args(argv)
@@ -1665,8 +1727,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     (:func:`load_model_form_artifact` returns it), the report is
     stamped with the top-level provenance key ``map_model_form`` =
     ``<model_form.name>`` so downstream summary/export code can tell
-    which model design the numbers describe; with no sidecar the report
-    shape is unchanged. Both artifacts are then written (see
+    which model design the numbers describe; the model-form path also
+    scores with the M55c2 in-corpus cold-start priors by default
+    (computed through
+    :func:`drivers.cold_start_priors.in_corpus_initial_ratings_soft`
+    with ``context="evaluate"``, imported lazily inside this function
+    to avoid the module import cycle) and records the top-level
+    ``cold_start_priors`` block ``{"applied": bool, "n_keys": int}``.
+    ``--no-cold-start-prior`` skips the priors and scores flat (the
+    block then records ``applied=False, n_keys=0``); with no sidecar
+    the report shape is unchanged and no priors are computed. Both
+    artifacts are then written (see
     :func:`write_predictions_table` / :func:`write_report`), and a
     one-line summary of the headline numbers is logged (mirroring
     ``materialize.py``/``labels.py``'s summary-line convention).
@@ -1694,7 +1765,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             (propagated from the harness's pure functions); or if
             ``model_form.json`` exists but fails validation for the
             ``ordinal_logit_temperature`` model (propagated from
-            :func:`load_model_form_artifact`).
+            :func:`load_model_form_artifact`), or if the model-form
+            factory rejects the priors mapping.
+        TypeError: If the priors mapping is malformed (propagated from
+            the model-form factory); the soft priors wrapper itself
+            never raises.
         OSError / TypeError / ValueError: If an output artifact cannot
             be written (propagated from the ``write_*`` helpers).
     """
@@ -1710,7 +1785,43 @@ def main(argv: Sequence[str] | None = None) -> int:
     labels_df = load_labels_table(output_dir, args.version)
     splits_df = load_splits_table(output_dir, args.version)
 
-    model_fn = MODEL_REGISTRY[args.model](output_dir, args.version)
+    form_artifact = None
+    initial_ratings = None
+    if args.model == "ordinal_logit_temperature":
+        form_artifact = load_model_form_artifact(output_dir, args.version)
+        if form_artifact is not None and not args.no_cold_start_prior:
+            # Lazy import: drivers.cold_start_priors imports
+            # drivers.evaluate via tier2_data/audit_tier2_coverage.
+            from drivers import cold_start_priors
+
+            player_map_stats_df = load_player_map_stats_table(
+                output_dir, args.version
+            )
+            tier2_dir = (
+                Path(args.tier2_dir)
+                if args.tier2_dir is not None
+                else output_dir / "tier2"
+            )
+            initial_ratings = (
+                cold_start_priors.in_corpus_initial_ratings_soft(
+                    matches_df,
+                    maps_df,
+                    player_map_stats_df,
+                    tier2_dir,
+                    context="evaluate",
+                )
+            )
+    if (
+        args.model == "ordinal_logit_temperature"
+        and form_artifact is not None
+    ):
+        model_fn = MODEL_REGISTRY[args.model](
+            output_dir,
+            args.version,
+            initial_ratings=initial_ratings,
+        )
+    else:
+        model_fn = MODEL_REGISTRY[args.model](output_dir, args.version)
     held_out_df = harness.build_held_out_maps(
         matches_df, maps_df, labels_df, splits_df
     )
@@ -1718,10 +1829,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         model_fn, held_out_df, matches_df, maps_df
     )
     report = harness.build_evaluation_report(scored_df)
-    if args.model == "ordinal_logit_temperature":
-        form_artifact = load_model_form_artifact(output_dir, args.version)
-        if form_artifact is not None:
-            report["map_model_form"] = form_artifact["model_form"]["name"]
+    if args.model == "ordinal_logit_temperature" and form_artifact is not None:
+        report["map_model_form"] = form_artifact["model_form"]["name"]
+        cold_block = {
+            "applied": bool(initial_ratings),
+            "n_keys": len(initial_ratings or {}),
+        }
+        report["cold_start_priors"] = cold_block
+        logger.info(
+            "cold_start_priors applied=%s n_keys=%d",
+            cold_block["applied"],
+            cold_block["n_keys"],
+        )
 
     write_predictions_table(scored_df, output_dir, args.version, args.model)
     write_report(report, output_dir, args.version, args.model)

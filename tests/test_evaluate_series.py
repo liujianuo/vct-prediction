@@ -303,6 +303,8 @@ def test_parse_args_defaults():
     assert args.output_dir == "data"
     assert args.n_samples == DEFAULT_N_SAMPLES
     assert args.seed == DEFAULT_SEED
+    assert args.tier2_dir is None
+    assert args.no_cold_start_prior is False
 
 
 def test_parse_args_flag_overrides():
@@ -310,12 +312,15 @@ def test_parse_args_flag_overrides():
     # rejected by argparse (SystemExit).
     args = evaluate_series.parse_args(
         ["--version", "v2", "--output-dir", "out", "--n-samples", "3",
-         "--seed", "42"]
+         "--seed", "42", "--tier2-dir", "t2",
+         "--no-cold-start-prior"]
     )
     assert args.version == "v2"
     assert args.output_dir == "out"
     assert args.n_samples == 3
     assert args.seed == 42
+    assert args.tier2_dir == "t2"
+    assert args.no_cold_start_prior is True
     with pytest.raises(SystemExit):
         evaluate_series.parse_args(["--n-samples", "many"])
 
@@ -401,3 +406,180 @@ def test_main_missing_prerequisite_artifact_raises_file_not_found(tmp_path):
     # or a wrapped exception.
     with pytest.raises(FileNotFoundError):
         evaluate_series.main(["--output-dir", str(tmp_path)])
+
+
+def _write_sidecar(version_dir):
+    """Write a minimal valid ``model_form.json`` sidecar.
+
+    Args:
+        version_dir: The version directory to write the sidecar into.
+
+    Returns:
+        Nothing.
+
+    Raises:
+        OSError: If the directory or file cannot be written.
+    """
+    import json as _json
+
+    version_dir.mkdir(parents=True, exist_ok=True)
+    (version_dir / "model_form.json").write_text(
+        _json.dumps(
+            {
+                "artifact": "model_form",
+                "schema": 1,
+                "feature_names": ["map_win_rate_diff"],
+                "region_spec": {"tau_all": 160.0},
+                "model_form": {"name": "m48_sep_wide"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+# with a sidecar the report carries map_model_form and cold_start_priors.
+def test_main_sidecar_records_prior_aware_block(
+    tmp_path, monkeypatch, stub_everything
+):
+    _write_sidecar(tmp_path / "v1")
+    calls = []
+
+    def fake_priors(matches_df, maps_df, pms, tier2_dir, *, context):
+        """Record the priors call and return a one-key mapping.
+
+        Args:
+            matches_df: Matches table passed by the driver.
+            maps_df: Maps table passed by the driver.
+            pms: Player-map-stats table passed by the driver.
+            tier2_dir: Tier-2 directory passed by the driver.
+            context: Caller label passed by the driver.
+
+        Returns:
+            A one-key mapping.
+
+        Raises:
+            Nothing.
+        """
+        calls.append((tier2_dir, context))
+        return {"A": 1600.0}
+
+    def fake_resolver(output_dir, version, model, pms, **kwargs):
+        """Record the resolver call and return a stub map model.
+
+        Args:
+            output_dir: Unused output directory.
+            version: Unused version name.
+            model: Unused ordinal model.
+            pms: Unused player-map-stats table.
+            **kwargs: Keyword arguments (``initial_ratings`` expected).
+
+        Returns:
+            A ``(stub_map_model_fn, "m48_sep_wide")`` pair.
+
+        Raises:
+            Nothing.
+        """
+        calls.append(
+            (
+                "resolver",
+                output_dir,
+                version,
+                kwargs.get("initial_ratings"),
+            )
+        )
+        return _stub_map_model_fn, "m48_sep_wide"
+
+    monkeypatch.setattr(
+        evaluate_series.cold_start_priors,
+        "in_corpus_initial_ratings_soft",
+        fake_priors,
+    )
+    monkeypatch.setattr(
+        evaluate_series.evaluate, "harness_map_model_fn", fake_resolver
+    )
+    rc = evaluate_series.main(
+        ["--output-dir", str(tmp_path), "--n-samples", "4", "--seed", "7"]
+    )
+    assert rc == 0
+    report = json.loads(
+        (
+            tmp_path / "v1" / "series_evaluation_report.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert report["map_model_form"] == "m48_sep_wide"
+    assert report["cold_start_priors"] == {
+        "applied": True,
+        "n_keys": 1,
+    }
+    assert calls[0] == (tmp_path / "tier2", "evaluate_series")
+    assert calls[1][3] == {"A": 1600.0}
+
+
+# --no-cold-start-prior skips the helper and records applied False.
+def test_main_sidecar_no_cold_start_prior_flag(
+    tmp_path, monkeypatch, stub_everything
+):
+    _write_sidecar(tmp_path / "v1")
+    calls = []
+
+    def fail_priors(*args, **kwargs):
+        """Fail if the priors helper is called.
+
+        Args:
+            *args: Unused positional arguments.
+            **kwargs: Unused keyword arguments.
+
+        Raises:
+            AssertionError: Always.
+        """
+        raise AssertionError("priors helper must not be called")
+
+    def fake_resolver(output_dir, version, model, pms, **kwargs):
+        """Record the resolver kwargs and return a stub map model.
+
+        Args:
+            output_dir: Unused output directory.
+            version: Unused version name.
+            model: Unused ordinal model.
+            pms: Unused player-map-stats table.
+            **kwargs: Keyword arguments.
+
+        Returns:
+            A ``(stub_map_model_fn, "m48_sep_wide")`` pair.
+
+        Raises:
+            Nothing.
+        """
+        calls.append(kwargs.get("initial_ratings"))
+        return _stub_map_model_fn, "m48_sep_wide"
+
+    monkeypatch.setattr(
+        evaluate_series.cold_start_priors,
+        "in_corpus_initial_ratings_soft",
+        fail_priors,
+    )
+    monkeypatch.setattr(
+        evaluate_series.evaluate, "harness_map_model_fn", fake_resolver
+    )
+    rc = evaluate_series.main(
+        [
+            "--output-dir",
+            str(tmp_path),
+            "--n-samples",
+            "4",
+            "--seed",
+            "7",
+            "--no-cold-start-prior",
+        ]
+    )
+    assert rc == 0
+    report = json.loads(
+        (
+            tmp_path / "v1" / "series_evaluation_report.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert report["cold_start_priors"] == {
+        "applied": False,
+        "n_keys": 0,
+    }
+    assert calls == [None]
