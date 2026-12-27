@@ -98,6 +98,14 @@
 # code; scrape exit 5 (vlr.gg blocked or rate-limited) fails without
 # retry. Decisions are recorded in README 14.8/14.8b.
 #
+# On a promoted-retrain commit only (the staged diff touches
+# data/<version>/model_provenance.json), the job also uploads the
+# world data directory as the short-lived `world-eval-inputs` artifact
+# (continue-on-error; it never blocks or fails the live refresh). The
+# separate `Metrics summary` workflow (.github/workflows/metrics.yml)
+# consumes that artifact on workflow_run completion to regenerate
+# metrics_summary.json without delaying the live refresh.
+#
 # Rollback to v1: revert the two P38 switch commits (the workflow and
 # methodology commits) and push; the next scheduled run uses the v1
 # chain and overwrites data/v1/predictions.json with
@@ -571,6 +579,7 @@ jobs:
           done
           if git diff --cached --quiet; then
             echo "committed=false" >> "$GITHUB_OUTPUT"
+            echo "retrained=false" >> "$GITHUB_OUTPUT"
             echo "no staged changes; skipping commit" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -579,6 +588,7 @@ jobs:
                  "data/${SITE_VERSION}/predictions.json" ]]; then
             git reset -q -- "data/${SITE_VERSION}/predictions.json"
             echo "committed=false" >> "$GITHUB_OUTPUT"
+            echo "retrained=false" >> "$GITHUB_OUTPUT"
             echo "artifact unchanged apart from generated_at/home window; skipping commit" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -592,8 +602,10 @@ jobs:
           generated_at="$(python -c \
             'import json, sys; print(json.load(open(sys.argv[1]))["generated_at"])' \
             "data/${SITE_VERSION}/predictions.json")"
+          retrained="false"
           if git diff --cached --name-only | grep -qxF \
               "data/${DATASET_VERSION}/model_provenance.json"; then
+            retrained="true"
             trained_at="$(python -c \
               'import json, sys; print(json.load(open(sys.argv[1]))["trained_at"])' \
               "data/${DATASET_VERSION}/model_provenance.json")"
@@ -603,6 +615,7 @@ jobs:
           else
             git commit -m "refresh: predictions ${generated_at} (${DELTA_STATUS})"
           fi
+          echo "retrained=${retrained}" >> "$GITHUB_OUTPUT"
           # D14/D9: only the bot writes predictions.json,
           # forecast_log.jsonl, tbd_fixtures.json, team_branding.json,
           # web/public/logos/*.png, tracked_events.json, the fitted
@@ -624,6 +637,21 @@ jobs:
             sleep $((attempt * 10))
           done
           echo "committed=true" >> "$GITHUB_OUTPUT"
+
+      # Task 167 D4: upload the world eval inputs only when this run
+      # committed a promoted retrain (continue-on-error: a failure never
+      # affects the live refresh). Consumed by the separate Metrics
+      # summary workflow on workflow_run completion.
+      - name: Upload metrics evaluation inputs
+        id: eval-inputs-upload
+        if: success() && steps.commit.outputs.committed == 'true' && steps.commit.outputs.retrained == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-eval-inputs
+          path: data/${{ env.DATASET_VERSION }}/
+          retention-days: 7
+          if-no-files-found: error
 
       # D7: record the last attempt (success or failure) in the Actions
       # cache so the gate can back off and rate-limit cadence runs even

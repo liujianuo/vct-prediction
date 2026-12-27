@@ -1,0 +1,221 @@
+# Automatic metrics-summary regeneration after a promoted CI retrain
+# (roadmap task 167 D4). Triggered on Refresh workflow_run completion
+# only; the Refresh run uploads the world eval inputs as the
+# `world-eval-inputs` artifact on a promoted-retrain commit only. This
+# workflow is separate from Refresh: it has its own concurrency group,
+# never delays or blocks the live refresh, and is WARNING-only (a
+# failure surfaces as a ::warning:: and a step-summary line, never a red
+# status that looks like a live failure). It commits only
+# data/world/metrics_summary.json; the next bot refresh embeds it.
+name: Metrics summary
+
+on:
+  workflow_run:
+    workflows: ["Refresh"]
+    types:
+      - completed
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  summarize:
+    if: "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'master' && !startsWith(github.event.workflow_run.display_title, 'Refresh: cadence')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    continue-on-error: true
+    concurrency:
+      group: metrics-summary
+      cancel-in-progress: false
+    env:
+      DATASET_VERSION: world
+    steps:
+      - name: Find world-eval-inputs artifact
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          present="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts" \
+            --jq '[.artifacts[] | select(.name == "world-eval-inputs" and (.expired | not))] | length')"
+          if [[ -n "$present" && "$present" != "0" ]]; then
+            present="true"
+          else
+            present="false"
+            echo "no promoted retrain in run $SOURCE_RUN_ID; nothing to do" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "present=$present" >> "$GITHUB_OUTPUT"
+
+      - name: Check out repository
+        id: checkout
+        if: steps.find.outputs.present == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Set up Python
+        id: setup-python
+        if: steps.find.outputs.present == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+
+      - name: Install Python dependencies
+        id: deps
+        if: steps.find.outputs.present == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Download world-eval-inputs
+        id: download
+        if: steps.find.outputs.present == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: world-eval-inputs
+          path: ${{ runner.temp }}/world-eval-inputs
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Stage the evaluation inputs
+        id: stage
+        if: steps.find.outputs.present == 'true'
+        run: |
+          artifact_dir="$RUNNER_TEMP/world-eval-inputs"
+          superseded="false"
+          for src in "$artifact_dir"/*; do
+            if [[ ! -f "$src" ]]; then
+              continue
+            fi
+            f="$(basename "$src")"
+            target="data/${DATASET_VERSION}/${f}"
+            if git ls-files --error-unmatch -- "$target" >/dev/null 2>&1; then
+              if [[ "$f" == "metrics_summary.json" ]]; then
+                continue
+              fi
+              if ! cmp -s -- "$src" "$target"; then
+                superseded="true"
+                break
+              fi
+            else
+              cp -- "$src" "$target"
+            fi
+          done
+          up_to_date="false"
+          if [[ "$superseded" == "false" ]]; then
+            summary_version="$("${PYTHON:-python}" -c \
+              'import json, sys; print(json.load(open(sys.argv[1])).get("model_version", ""))' \
+              "data/${DATASET_VERSION}/metrics_summary.json")"
+            provenance_sha="$("${PYTHON:-python}" -c \
+              'import json, sys; print(json.load(open(sys.argv[1])).get("git_sha", ""))' \
+              "data/${DATASET_VERSION}/model_provenance.json")"
+            if [[ -n "$summary_version" && "$summary_version" == "$provenance_sha" ]]; then
+              up_to_date="true"
+            fi
+          fi
+          proceed="false"
+          if [[ "$superseded" == "false" && "$up_to_date" == "false" ]]; then
+            proceed="true"
+          fi
+          if [[ "$superseded" == "true" ]]; then
+            echo "a newer model is on master; this retrain is superseded and gets its own run" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$up_to_date" == "true" ]]; then
+            echo "metrics_summary.json already matches model_provenance.json; nothing to do" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "evaluation inputs staged; regenerating metrics summary" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "superseded=$superseded" >> "$GITHUB_OUTPUT"
+          echo "up_to_date=$up_to_date" >> "$GITHUB_OUTPUT"
+          echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the training set
+        id: trainset
+        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        run: |
+          set +e
+          "${PYTHON:-python}" -m drivers.check_training_set check \
+            --version "$DATASET_VERSION" --output-dir data
+          rc=$?
+          set -e
+          if [[ "$rc" != "10" ]]; then
+            echo "check_training_set check exited $rc (expected 10)" >&2
+            if [[ "$rc" == "0" ]]; then
+              exit 1
+            fi
+            exit "$rc"
+          fi
+
+      - name: Regenerate the metrics summary
+        id: metrics
+        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        timeout-minutes: 150
+        env:
+          PYTHON: python
+        run: |
+          bash scripts/pipeline.sh metrics --all-region \
+            --version "$DATASET_VERSION"
+
+      - name: Guard tracked files
+        id: guard
+        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        run: |
+          changed="$(git status --porcelain --untracked-files=no \
+            | awk '{print $2}')"
+          if [[ -n "$changed" \
+              && "$changed" != "data/${DATASET_VERSION}/metrics_summary.json" ]]; then
+            echo "::error::metrics workflow changed tracked files it must not touch:" >&2
+            printf '%s\n' "$changed" >&2
+            exit 1
+          fi
+
+      - name: Commit the regenerated metrics summary
+        id: commit
+        if: steps.find.outputs.present == 'true' && steps.stage.outputs.proceed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "data/${DATASET_VERSION}/metrics_summary.json"
+          if git diff --cached --quiet; then
+            echo "committed=false" >> "$GITHUB_OUTPUT"
+            echo "no metrics_summary.json change; skipping commit" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          model_version="$("${PYTHON:-python}" -c \
+            'import json, sys; print(json.load(open(sys.argv[1]))["model_version"])' \
+            "data/${DATASET_VERSION}/metrics_summary.json")"
+          summarized_at="$("${PYTHON:-python}" -c \
+            'import json, sys; print(json.load(open(sys.argv[1]))["summarized_at"])' \
+            "data/${DATASET_VERSION}/metrics_summary.json")"
+          git commit -m "metrics: summary for ${model_version:0:12} (${summarized_at})"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin master; then
+              if [[ -f "$RUNNER_TEMP/world-eval-inputs/model_provenance.json" ]] \
+                  && ! cmp -s \
+                    "data/${DATASET_VERSION}/model_provenance.json" \
+                    "$RUNNER_TEMP/world-eval-inputs/model_provenance.json"; then
+                echo "::warning::a newer model landed on master; skipping the metrics summary push"
+                echo "committed=false" >> "$GITHUB_OUTPUT"
+                echo "a newer model landed on master; metrics summary not pushed" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              if git push origin HEAD:master; then
+                break
+              fi
+            fi
+            git rebase --abort 2>/dev/null || true
+            if [[ "$attempt" == "3" ]]; then
+              echo "committed=false" >> "$GITHUB_OUTPUT"
+              echo "::error::push failed after 3 attempts"
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report failure as a warning
+        id: report-failure
+        if: failure()
+        run: |
+          echo "::warning::metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the README §14.7 runbook)"
+          echo "metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the README §14.7 runbook)" >> "$GITHUB_STEP_SUMMARY"

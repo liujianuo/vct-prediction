@@ -224,6 +224,7 @@ def test_step_id_order():
         "build-gate",
         "artifact-noop",
         "commit",
+        "eval-inputs-upload",
         "refresh-stamp",
         "refresh-stamp-save",
         "deploy-hook",
@@ -1006,6 +1007,41 @@ def test_commit_noop_skip_and_committed_output():
     assert "for attempt in 1 2 3; do" in block
     assert "git rebase --abort" in block
     assert "::error::push failed after 3 attempts" in block
+
+
+def test_eval_inputs_upload_step_fields():
+    # Task 167 D4: the upload step runs only when a promoted retrain
+    # committed, is continue-on-error, and uploads the world data
+    # directory under the world-eval-inputs artifact name for 7 days.
+    block = _step_block_by_id(_load(), "eval-inputs-upload")
+    assert (
+        "if: success() && steps.commit.outputs.committed == 'true' "
+        "&& steps.commit.outputs.retrained == 'true'" in block
+    )
+    assert "continue-on-error: true" in block
+    assert "uses: actions/upload-artifact@v4" in block
+    assert "name: world-eval-inputs" in block
+    assert "path: data/${{ env.DATASET_VERSION }}/" in block
+    assert "retention-days: 7" in block
+    assert "if-no-files-found: error" in block
+
+
+def test_commit_step_writes_retrained_on_every_path():
+    # Task 167 D4: the commit step writes retrained=false on both early
+    # exit-0 paths and retrained=true/false from the provenance branch,
+    # on every path including the push-failure exit.
+    block = _step_block_by_id(_load(), "commit")
+    assert block.count(
+        'echo "retrained=false" >> "$GITHUB_OUTPUT"'
+    ) == 2
+    assert 'retrained="false"' in block
+    assert 'retrained="true"' in block
+    assert 'echo "retrained=${retrained}" >> "$GITHUB_OUTPUT"' in block
+    assert (
+        'git diff --cached --name-only | grep -qxF \\\n'
+        '              "data/${DATASET_VERSION}/model_provenance.json"; then'
+        in block
+    )
 
 
 def test_artifact_noop_step_between_build_gate_and_commit():
