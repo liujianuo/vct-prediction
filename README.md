@@ -53,8 +53,13 @@ comparison. A study of the model's visibly compressed probabilities
 significantly too flat on cross-validation (calibration slope 1.65, 95%
 CI [1.23, 2.07], where 1 is calibrated). The live-like data are too few
 to distinguish calibration from that degree of flatness (slope 1.30,
-[0.28, 2.43]). The pre-registered verdict is mixed, and the live model is
-unchanged.
+[0.28, 2.43]). The pre-registered verdict is mixed. A pre-registered
+follow-up then fitted the temperature on the two latest walk-forward
+folds only: on cross-validation this removes the flatness (slope 1.01)
+and lowers the loss, but not by enough to clear the strict adoption bar,
+and on the closest analogue of a season opener it is significantly
+worse. The live model is unchanged; the candidate runs as a descriptive
+shadow through Kickoff 2027.
 
 Three kinds of uncertainty are reported separately rather than collapsed
 into a single error bar: irreducible match variance, parameter uncertainty
@@ -78,7 +83,7 @@ milestone numbers in parentheses, such as "(M48, task 112)", identify the
 local workflow record of the run; those records are not part of the
 public repository. Section 14 gives the commands.
 
-**Status (as of 2026-12-25).**
+**Status (as of 2026-12-26).**
 
 | Item | Value |
 |---|---|
@@ -87,6 +92,7 @@ public repository. Section 14 gives the commands.
 | Live `model_version` | `64a4c48…` (`data/world/model_provenance.json`) |
 | Held-out summary | `data/world/metrics_summary.json`, summarised 2026-12-25T19:50:47 |
 | Prospective test | era_d00 shadow comparison on 2027 maps (§10.8, §14.3f) |
+| Calibration follow-up | frozen Kickoff 2027 record with PC-1/PC-2 reads; `l0p1_last2` shadow, descriptive (§11.8, §14.3m) |
 | Site | <https://vctpredictor.vercel.app> |
 
 ---
@@ -1274,9 +1280,8 @@ candidate is promoted only if, on the 197-map test split, neither its
 paired per-map log loss nor its RPS difference against the served model
 exceeds `max(floor, 2·SE)` (floors 0.01 and 0.005). The promotion of the
 current model (local `data/world/promotion_report.json`) passed unforced:
-log loss
-0.924784 against 0.925353, paired Δ −0.000569 (SE 0.000561); RPS paired Δ
-−0.000806 (SE 0.000737).
+log loss 0.924784 against 0.925353, paired Δ −0.000569 (SE 0.000561);
+RPS paired Δ −0.000806 (SE 0.000737).
 
 **Held-out results** (`data/world/metrics_summary.json`, `model_version
 64a4c48…`; 197 test maps from 75 matches):
@@ -1902,10 +1907,11 @@ model showed the same property, although at map rather than series level:
 its held-out binary map-win P(A) spanned only 0.410 to 0.520 (§9.1). For
 the live form at λ = 1 (its `world_multi` analogue on the decisive CV and
 the `W` arm on both late-season live-like targets), map-level mean
-|p_A − 0.5| lies between 0.039 and 0.045 (first table of §11.3). Across the other settings tabulated in
-§11.3 it ranges from 0.029 to 0.053, and across every source recorded in
-the study report (all arms, λ values and targets; §14.3k) from 0.014 to
-0.064, the flattest being single-season fits at the lowest λ.
+|p_A − 0.5| lies between 0.039 and 0.045 (first table of §11.3). Across
+the other settings tabulated in §11.3 it ranges from 0.029 to 0.053, and
+across every source recorded in the study report (served temperature
+arm; every corpus arm, λ value and target; §14.3k) from 0.014 to 0.064,
+the flattest being single-season fits at the lowest λ.
 
 ### 11.2 Hypotheses and causes investigated
 
@@ -4008,7 +4014,7 @@ Both reports are gitignored. The `world` run has 22 weekly windows; the
 slopes (Elo SD 103.95) and pools its cold rows with the `world` run. R4
 is `check_model_promotion` without `--force`. Re-running
 `evaluate_cold_start_prior` now includes the imputation, because its prior
-arm uses the live defaults; the committed reports are not regenerated.
+arm uses the live defaults; existing local reports are not regenerated.
 The `data/world/metrics_summary.json` summary was regenerated after the
 live retrain (`model_version 64a4c48…`, flat-prior scoring; see §14.7).
 
@@ -4903,7 +4909,9 @@ Contract and options:
   (16/8/14 steps, no live tail). `daily --all-region --site-version S`
   appends the six-step live tail (22/14/20 steps);
   `refresh --all-region --site-version S` runs the 7-step world head
-  plus the six-step live tail (13 steps). `refresh --all-region`
+  plus the six-step live tail (13 steps). These counts are with both
+  shadow flags off; the deployed workflow sets both (26/18/24 and 15
+  steps; §14.3f, §14.3m). `refresh --all-region`
   without `--site-version`, any
   `--site-version` without `--all-region`, and `retrain`/`report` with
   `--all-region` exit `64`. `--site-version S` is validated like
@@ -5037,6 +5045,9 @@ predicting dataset; `model_version` comes from
 scripts/pipeline.sh refresh --all-region \
   --version world --site-version v1   # 13 steps: world data head + live tail
 ```
+
+The 13 steps are the count with both shadow flags off; the workflow,
+which sets both, runs 15 (§14.3f, §14.3m).
 
 **Rollback to v1 (P38 D11).** The live switch is two commits: the workflow
 switch and the methodology copy. To roll back, `git revert` both switch
@@ -5797,6 +5808,9 @@ tail; the promoted branch ends with the optional
   `materialize`, `resolve_identities`, `labels`,
   `check_map_pool_drift`) plus the same live tail: 13 steps, ending
   `refresh ok (13 steps)`.
+- These counts are with both shadow flags off. The deployed workflow sets
+  `SHADOW_ERA_D00` and `SHADOW_L0P1_LAST2` to `1`, which gives 26/18/24
+  daily and 15 refresh steps (§14.3f, §14.3m).
 - `refresh --all-region` without `--site-version`, or `--site-version`
   without `--all-region`, exits `64`.
 
@@ -5960,7 +5974,7 @@ If the order is reversed, the first Vercel build fails with the
 
 **Environments.** Production is the `master` branch; every other branch and
 PR is a preview. Both run `build:live` against that ref's committed artifact.
-Whether each weekly bot commit auto-deploys depends on Vercel's Git
+Whether each scheduled bot commit auto-deploys depends on Vercel's Git
 integration (see step 4); the optional `VERCEL_DEPLOY_HOOK_URL` deploy hook
 makes that path deterministic. **Do not set any environment variables in the
 Vercel dashboard** — especially not `PRESENTATION_ARTIFACT_PATH`, which
