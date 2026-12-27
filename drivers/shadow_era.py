@@ -1,22 +1,43 @@
-"""M45 era_d00 shadow driver: train and forecast the 2027 shadow arm.
+"""M45/M56c shadow driver: train and forecast the 2027 shadow arms.
 
-The shadow model is trained exactly like the live model
-(``train_model_form --model-form adopted`` on ``world``, same cold-start
-priors and same train split) except for
-``MapScopePolicy("era", 0.0)``. It is never shown on the site. This
-driver has two subcommands:
+Two opt-in shadow lanes share this driver, selected by ``--lane``:
+
+- ``era_d00`` (the default, M45/task 153): trained exactly like the
+  live model (``train_model_form --model-form adopted`` on ``world``,
+  same cold-start priors and same train split) except for
+  ``MapScopePolicy("era", 0.0)``.
+- ``l0p1_last2`` (M56c/task 165): the M56b best cell retrained on the
+  live corpus with the live feature set and the live map-scope policy
+  (no ``--map-scope``), form ``m56_l2_0p1`` (``l2_lambda`` 0.1) and the
+  opt-in ``--temperature-procedure oof_last2`` temperature fit (the
+  last two walk-forward folds).
+
+Neither lane is ever shown on the site. The driver has two subcommands:
 
 - ``train``: pairing by construction. The live
   ``<version>/training_set.json`` sidecar and the current raw match-id
   hash must agree; then a ``shadow_provenance.json`` up-to-date check
   skips work when every live/shadow file hash, the live training-set
-  hash and the era-config hash still match. Otherwise it generates
+  hash and the era-config hash still match (and, for a non-default
+  lane, when the provenance ``arm``, ``model_form`` and
+  ``temperature_procedure`` match the lane). Otherwise it generates
   ``splits.parquet`` in-process when absent, runs
-  ``train_model_form.main(..., "--map-scope", "era:0", "--artifact-dir",
-  tmp)`` into a temporary directory, validates the artifacts (policy
-  exactly ``era/0.0``, converged, ``n_train``/``feature_names`` equal
-  to live), replaces the three shadow JSONs into the shadow directory,
-  and writes ``shadow_provenance.json`` atomically last.
+  ``train_model_form.main`` into a temporary directory with the lane's
+  argv (``era_d00``: ``--model-form adopted --map-scope era:0``;
+  ``l0p1_last2``: ``--model-form m56_l2_0p1 --temperature-procedure
+  oof_last2``), validates the artifacts (``era_d00``: policy exactly
+  ``era/0.0``; ``l0p1_last2``: form ``m56_l2_0p1`` with
+  ``l2_lambda`` 0.1, policy equal to the live ``model_form.json``
+  policy, and a ``temperature_procedure.json`` sidecar whose
+  procedure is ``oof_last2``, whose ``temperature`` is finite, > 0
+  and equals the temperature JSON's ``temperature`` exactly, and
+  whose ``n_calibration == n_rows_used``; both: converged and
+  ``n_train``/``feature_names`` equal to live), replaces the three
+  shadow JSONs into the shadow directory, and writes
+  ``shadow_provenance.json`` atomically last. The procedure sidecar
+  stays in the temporary directory and is removed with it. A
+  temperature at a grid bound is served and flagged
+  (``temperature_at_bound``) with a WARNING, never rejected.
 - ``forecast``: reads and contract-validates the site
   ``predictions.json``; checks the provenance pairing (any mismatch or
   absent provenance is a WARNING no-op); builds the additive
@@ -31,10 +52,42 @@ driver has two subcommands:
   blocks or alters the live refresh. ``--max-seconds`` bounds the
   fixture scheduling loop.
 
-Files under the shadow directory (default
-``<output-dir>/shadow_era_d00``): ``ordinal_logit_model.json``,
-``temperature_scaling_model.json``, ``model_form.json``,
-``shadow_provenance.json`` and ``shadow_log.jsonl``.
+Files under the lane's shadow directory (default
+``<output-dir>/shadow_era_d00`` for ``era_d00`` and
+``<output-dir>/shadow_l0p1_last2`` for ``l0p1_last2``):
+``ordinal_logit_model.json``, ``temperature_scaling_model.json``,
+``model_form.json``, ``shadow_provenance.json`` and
+``shadow_log.jsonl``.
+
+Record format (new lane, ``log_schema`` 1, ``kind``
+``shadow_l0p1_last2``): every era_d00 entry field with ``arms =
+{"live": {...}, "l0p1_last2": {...}}``, plus one ``shadow_model``
+block copied from the provenance (``model_form``, ``l2_lambda``,
+``temperature_procedure``, ``temperature``,
+``temperature_oof_all``, ``folds_used``, ``n_folds_used``,
+``n_rows_used``, ``n_calibration``, ``temperature_at_bound``,
+``n_train``, ``trained_at``, ``ordinal_sha256``,
+``temperature_sha256``, ``model_form_sha256``,
+``live_training_set_sha256``). ``content_hash`` covers
+``shadow_model``, so a retrain appends a fresh entry per fixture even
+when the probabilities are unchanged (T is logged at every retrain)
+and every forecast summary line prints T.
+
+Descriptive read rule (see :data:`PREREGISTERED_READ_L0P1_LAST2`):
+for each match, each log contributes its last entry with ``as_of <
+scheduled_at`` (an absent append means unchanged content, so the
+latest earlier entry is equivalent). ``l0p1_last2`` vs ``live`` is
+paired within one entry (both arms are scored on identical inputs and
+live parity proves the live arm equals the served forecast);
+``l0p1_last2`` vs ``era_d00`` joins the two logs on ``match_id`` using
+each log's chosen entry (both lanes run in the same pipeline
+invocation on the same ``predictions.json``, so ``as_of`` values
+coincide). Map 4-way probabilities are looked up by the played map's
+name in ``pool``. Series probability is not logged (the scorer is
+per-map only; a series read can replay any retrain from the committed
+shadow models in git history). Bootstrap replicates are not applicable
+to either shadow lane: the shadow scorer is point-only and this driver
+never reads or writes ``model_form_bootstrap_replicates.json``.
 
 Exit codes: ``0`` on success, a no-op or a handled skip (always with an
 INFO/WARNING log line naming the reason); ``2`` on a usage error; any
@@ -44,8 +97,10 @@ files untouched). If ``GITHUB_STEP_SUMMARY`` is set, each subcommand
 appends one summary line; this driver never writes ``GITHUB_OUTPUT``.
 
 The pre-registered 2027 comparison constants live in
-:data:`PREREGISTERED_READ` (the read itself happens in a later task);
-see README section 14.x and task 153's plan section 4.
+:data:`PREREGISTERED_READ` (era_d00) and
+:data:`PREREGISTERED_READ_L0P1_LAST2` (the descriptive l0p1_last2
+read); the reads themselves happen in later tasks, and the frozen
+task-164 record stays the primary M56b endpoint.
 """
 
 from __future__ import annotations
@@ -54,12 +109,14 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import sys
 import tempfile
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -99,6 +156,10 @@ TEMPERATURE_FILENAME = "temperature_scaling_model.json"
 MODEL_FORM_FILENAME = "model_form.json"
 PROVENANCE_FILENAME = "shadow_provenance.json"
 LOG_FILENAME = "shadow_log.jsonl"
+# The opt-in temperature-procedure sidecar written by train_model_form
+# into the temporary training directory (never moved into the shadow
+# directory; the temporary directory is removed).
+TEMPERATURE_PROCEDURE_FILENAME = "temperature_procedure.json"
 ARTIFACT_FILES = (
     ORDINAL_FILENAME,
     TEMPERATURE_FILENAME,
@@ -160,6 +221,106 @@ PREREGISTERED_READ = {
         "parity_mismatch_max_fraction": 0.01,
     },
     "overall_one_sided_alpha": 0.026,
+}
+
+
+@dataclass(frozen=True)
+class ShadowLane:
+    """One opt-in shadow lane's fixed specification.
+
+    Args:
+        name: The lane name; also its ``--lane`` choice, the arm key
+            in forecast entries and the provenance ``arm`` value.
+        dir_name: The shadow directory name under ``--output-dir``.
+        tmp_prefix: Prefix of the temporary training directory created
+            under the shadow directory's parent.
+        log_kind: The ``kind`` value written in the lane's shadow log
+            entries.
+        model_form: The ``--model-form`` value passed to
+            ``drivers.train_model_form``.
+        map_scope_arg: The ``--map-scope`` argument value, or ``None``
+            to pass no ``--map-scope`` (the live policy).
+        temperature_procedure: The ``--temperature-procedure`` value,
+            or ``None`` for the default all-rows temperature.
+        policy: The fixed
+            :class:`features.map_win_rate.MapScopePolicy` the trained
+            artifact must carry, or ``None`` when the artifact must
+            instead carry the live ``model_form.json`` policy.
+        l2_lambda: The required ``model_form.l2_lambda`` of the trained
+            artifact, or ``None`` when no fixed value is checked.
+
+    Returns:
+        Nothing (a frozen dataclass instance).
+
+    Raises:
+        Nothing (a frozen dataclass with no validation).
+    """
+
+    name: str
+    dir_name: str
+    tmp_prefix: str
+    log_kind: str
+    model_form: str
+    map_scope_arg: str | None
+    temperature_procedure: str | None
+    policy: MapScopePolicy | None
+    l2_lambda: float | None
+
+
+# The lane registry. "era_d00" reproduces the M45 lane exactly (the
+# module constants above keep describing it); "l0p1_last2" is the M56c
+# second lane.
+LANES = {
+    ARM: ShadowLane(
+        name=ARM,
+        dir_name=SHADOW_DIR_NAME,
+        tmp_prefix=TRAIN_TMP_PREFIX,
+        log_kind="shadow_era_d00",
+        model_form="adopted",
+        map_scope_arg="era:0",
+        temperature_procedure=None,
+        policy=SHADOW_POLICY,
+        l2_lambda=None,
+    ),
+    "l0p1_last2": ShadowLane(
+        name="l0p1_last2",
+        dir_name="shadow_l0p1_last2",
+        tmp_prefix="shadow_l0p1_last2_train.",
+        log_kind="shadow_l0p1_last2",
+        model_form="m56_l2_0p1",
+        map_scope_arg=None,
+        temperature_procedure="oof_last2",
+        policy=None,
+        l2_lambda=0.1,
+    ),
+}
+
+# The default --lane name (the M45 era_d00 lane).
+DEFAULT_LANE = ARM
+
+# The pre-registered descriptive read for the M56c l0p1_last2 shadow
+# lane (written 2026-12-26, before any 2027 data exists). It is
+# descriptive only (no confirmation claim) and feeds at most M56b
+# PC-2's secondary "c* vs live as served" line; the driver never
+# computes losses.
+PREREGISTERED_READ_L0P1_LAST2 = {
+    "written": "2026-12-26",
+    "status": "descriptive",
+    "confirmation_claim": False,
+    "arms": ("live", "l0p1_last2", "era_d00"),
+    "window": {"event_contains": "Kickoff", "scheduled_year": 2027},
+    "forecast_rule": "last entry per log with as_of < scheduled_at",
+    "primary": {"delta": "mean(l0p1_last2) - mean(live)",
+                "metric": "map_log_loss"},
+    "secondary": ("mean(l0p1_last2) - mean(era_d00)", "map_rps",
+                  "calibration_slope", "sharpness",
+                  "temperature_trajectory"),
+    "bootstrap": {"paired": True, "unit": "match", "draws": 10000,
+                  "seed": 2048, "interval": "percentile",
+                  "confidence_level": 95.0},
+    "feeds": "M56b PC-2 secondary line (c* vs live as served) only; "
+             "the frozen task-164 record stays the primary endpoint",
+    "read_after": "every Kickoff 2027 match is played",
 }
 
 
@@ -432,6 +593,123 @@ def _provenance_current(
     return True
 
 
+def _lane_from_args(args) -> ShadowLane:
+    """Resolve the shadow lane from CLI arguments.
+
+    Args:
+        args: The parsed argparse namespace. ``lane`` may be absent or
+            ``None`` (meaning the default ``era_d00`` lane).
+
+    Returns:
+        The :class:`ShadowLane` registered under the requested name.
+
+    Raises:
+        ValueError: If the lane name is not a key of :data:`LANES`.
+    """
+    name = getattr(args, "lane", None) or DEFAULT_LANE
+    if name not in LANES:
+        raise ValueError(f"unknown shadow lane {name!r}")
+    return LANES[name]
+
+
+def _provenance_matches_lane(
+    provenance: dict, lane: ShadowLane
+) -> bool:
+    """Check the lane identity fields recorded in a provenance dict.
+
+    For the default ``era_d00`` lane this is always ``True`` (the M45
+    provenance keys are unchanged). For any other lane it requires the
+    provenance ``arm``, ``model_form`` and ``temperature_procedure`` to
+    equal the lane's, so a provenance left by another lane or an older
+    specification forces a retrain.
+
+    Args:
+        provenance: The parsed shadow provenance dict.
+        lane: The resolved :class:`ShadowLane`.
+
+    Returns:
+        ``True`` when the provenance belongs to ``lane``.
+
+    Raises:
+        Nothing.
+    """
+    if lane.name == ARM:
+        return True
+    return (
+        provenance.get("arm") == lane.name
+        and provenance.get("model_form") == lane.model_form
+        and provenance.get("temperature_procedure")
+        == lane.temperature_procedure
+    )
+
+
+def _temperature_suffix(lane: ShadowLane, provenance) -> str:
+    """Return the `` T=<value>`` summary suffix for a non-era lane.
+
+    Args:
+        lane: The resolved :class:`ShadowLane`.
+        provenance: The loaded shadow provenance dict, or ``None``.
+
+    Returns:
+        ``""`` for the ``era_d00`` lane (whose summary lines stay
+        byte-identical) or when ``provenance`` is not a dict or carries
+        no finite numeric ``temperature``; otherwise a space-prefixed
+        ``T=%.6f`` string.
+
+    Raises:
+        Nothing.
+    """
+    if lane.name == ARM or not isinstance(provenance, dict):
+        return ""
+    value = provenance.get("temperature")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return ""
+    value = float(value)
+    if not math.isfinite(value):
+        return ""
+    return f" T={value:.6f}"
+
+
+def _shadow_model_block(provenance: dict) -> dict:
+    """Build one entry's ``shadow_model`` block from the provenance.
+
+    Args:
+        provenance: The paired shadow provenance dict of a non-era
+            lane.
+
+    Returns:
+        A new JSON-serializable dict with the D6 ``shadow_model`` keys
+        copied from ``provenance``.
+
+    Raises:
+        KeyError: If ``provenance`` lacks a required key.
+    """
+    return {
+        "model_form": provenance["model_form"],
+        "l2_lambda": provenance["l2_lambda"],
+        "temperature_procedure": provenance["temperature_procedure"],
+        "temperature": provenance["temperature"],
+        "temperature_oof_all": provenance["temperature_oof_all"],
+        "folds_used": list(provenance["folds_used"]),
+        "n_folds_used": provenance["n_folds_used"],
+        "n_rows_used": provenance["n_rows_used"],
+        "n_calibration": provenance["n_calibration"],
+        "temperature_at_bound": provenance["temperature_at_bound"],
+        "n_train": provenance["n_train"],
+        "trained_at": provenance["trained_at"],
+        "ordinal_sha256": provenance["shadow_ordinal_sha256"],
+        "temperature_sha256": provenance[
+            "shadow_temperature_sha256"
+        ],
+        "model_form_sha256": provenance[
+            "shadow_model_form_sha256"
+        ],
+        "live_training_set_sha256": provenance[
+            "live_training_set_sha256"
+        ],
+    }
+
+
 def _validate_artifact_dir(artifact_dir, output_dir, version: str) -> None:
     """Refuse an artifact directory that resolves to the live model dir.
 
@@ -457,32 +735,173 @@ def _validate_artifact_dir(artifact_dir, output_dir, version: str) -> None:
         )
 
 
+def _validate_procedure_sidecar(
+    tmp_dir, lane: ShadowLane, shadow_artifact: dict
+) -> dict:
+    """Validate a new lane's temperature_procedure.json sidecar.
+
+    Checks that the sidecar exists, is a JSON object whose ``procedure``
+    equals the lane's ``temperature_procedure``, whose ``temperature``
+    is finite, > 0 and exactly equal to the temperature JSON's
+    ``temperature``, and whose ``n_calibration == n_rows_used``. A
+    temperature at or beyond the recorded grid bounds is NOT a failure:
+    it sets ``temperature_at_bound`` to ``True`` so the caller records
+    it and logs a WARNING.
+
+    Args:
+        tmp_dir: The temporary flat directory holding the new
+            artifacts (including the sidecar).
+        lane: The resolved non-default :class:`ShadowLane`.
+        shadow_artifact: The validated ``model_form.json`` dict.
+
+    Returns:
+        A metadata dict with keys ``model_form``, ``l2_lambda``,
+        ``temperature_procedure``, ``temperature``,
+        ``temperature_oof_all``, ``folds_used``, ``n_folds_used``,
+        ``n_rows_used``, ``n_calibration``, ``calibration_nll_at_t1``,
+        ``calibration_nll_at_t_star`` and ``temperature_at_bound``.
+
+    Raises:
+        ValueError: If the sidecar is missing, malformed, has a wrong
+            procedure, a non-finite or non-positive temperature, a
+            temperature different from the temperature JSON's,
+            ``n_calibration != n_rows_used``, or a missing/invalid
+            grid bound.
+        OSError: If the sidecar or temperature JSON cannot be read.
+        KeyError: If a required sidecar key is missing.
+    """
+    tmp_dir = Path(tmp_dir)
+    sidecar_path = tmp_dir / TEMPERATURE_PROCEDURE_FILENAME
+    if not sidecar_path.exists():
+        raise ValueError(
+            f"shadow artifacts lack {TEMPERATURE_PROCEDURE_FILENAME}"
+        )
+    raw = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(  # noqa: TRY004 - ValueError contract
+            f"{TEMPERATURE_PROCEDURE_FILENAME} must be a JSON object"
+        )
+    procedure = raw.get("procedure")
+    if procedure != lane.temperature_procedure:
+        raise ValueError(
+            f"temperature_procedure.json procedure is {procedure!r}, "
+            f"expected {lane.temperature_procedure!r}"
+        )
+    temperature_value = raw.get("temperature")
+    if isinstance(temperature_value, bool) or not isinstance(
+        temperature_value, (int, float)
+    ):
+        raise ValueError(  # noqa: TRY004 - ValueError contract
+            "temperature_procedure.json temperature is not numeric"
+        )
+    temperature = float(temperature_value)
+    if not math.isfinite(temperature) or temperature <= 0.0:
+        raise ValueError(
+            f"temperature_procedure.json temperature {temperature!r} "
+            "is not finite and > 0"
+        )
+    temperature_path = tmp_dir / TEMPERATURE_FILENAME
+    temp_obj = json.loads(
+        temperature_path.read_text(encoding="utf-8")
+    )
+    json_t = temp_obj.get("temperature")
+    if isinstance(json_t, bool) or not isinstance(json_t, (int, float)):
+        raise ValueError(  # noqa: TRY004 - ValueError contract
+            "temperature_scaling_model.json temperature is not numeric"
+        )
+    if float(json_t) != temperature:
+        raise ValueError(
+            f"sidecar temperature {temperature!r} differs from the "
+            f"temperature JSON's {float(json_t)!r}"
+        )
+    n_calibration = raw.get("n_calibration")
+    n_rows_used = raw.get("n_rows_used")
+    if (
+        isinstance(n_calibration, bool)
+        or isinstance(n_rows_used, bool)
+        or n_calibration != n_rows_used
+    ):
+        raise ValueError(
+            "temperature_procedure.json n_calibration "
+            f"({n_calibration!r}) differs from n_rows_used "
+            f"({n_rows_used!r})"
+        )
+    grid_min = raw.get("t_grid_min")
+    grid_max = raw.get("t_grid_max")
+    if isinstance(grid_min, bool) or isinstance(grid_max, bool) or not (
+        isinstance(grid_min, (int, float))
+        and isinstance(grid_max, (int, float))
+    ):
+        raise ValueError(  # noqa: TRY004 - ValueError contract
+            "temperature_procedure.json t_grid bounds are not numeric"
+        )
+    at_bound = bool(
+        temperature <= float(grid_min)
+        or temperature >= float(grid_max)
+    )
+    folds_used = [int(value) for value in raw["folds_used"]]
+    form = shadow_artifact["model_form"]
+    return {
+        "model_form": lane.model_form,
+        "l2_lambda": float(form["l2_lambda"]),
+        "temperature_procedure": str(procedure),
+        "temperature": temperature,
+        "temperature_oof_all": float(raw["temperature_oof_all"]),
+        "folds_used": folds_used,
+        "n_folds_used": len(folds_used),
+        "n_rows_used": int(n_rows_used),
+        "n_calibration": int(n_calibration),
+        "calibration_nll_at_t1": float(
+            raw["calibration_nll_at_t1"]
+        ),
+        "calibration_nll_at_t_star": float(
+            raw["calibration_nll_at_t_star"]
+        ),
+        "temperature_at_bound": at_bound,
+    }
+
+
 def _validate_shadow_artifacts(
-    tmp_dir, output_dir, version: str, pms_df
+    tmp_dir, output_dir, version: str, pms_df, lane=None
 ):
     """Validate freshly trained shadow artifacts against the live ones.
 
+    For the default ``era_d00`` lane the policy must be exactly
+    ``era/0.0`` and no sidecar is read. For any other lane the
+    ``model_form.json`` policy must equal the live ``model_form.json``
+    policy, ``model_form.name`` must equal the lane's ``model_form``,
+    ``model_form.l2_lambda`` must equal the lane's ``l2_lambda``, and
+    the sidecar is validated by :func:`_validate_procedure_sidecar`.
+    Both lanes require convergence and ``n_train``/``feature_names``
+    equal to the live ordinal artifact.
+
     Args:
-        tmp_dir: The temporary flat directory holding the three new
+        tmp_dir: The temporary flat directory holding the new
             artifacts.
         output_dir: The parent directory holding the live version.
         version: The live dataset version subdirectory name.
         pms_df: The loaded ``player_map_stats`` table.
+        lane: Optional :class:`ShadowLane`; ``None`` means the default
+            ``era_d00`` lane.
 
     Returns:
-        A ``(shadow_model, shadow_artifact)`` tuple where
-        ``shadow_model`` is the decoded
-        :class:`models.ordinal_logit.OrdinalLogitModel` and
-        ``shadow_artifact`` is the validated ``model_form.json`` dict.
+        A ``(shadow_model, shadow_artifact, procedure_meta)`` tuple
+        where ``shadow_model`` is the decoded
+        :class:`models.ordinal_logit.OrdinalLogitModel`,
+        ``shadow_artifact`` is the validated ``model_form.json`` dict
+        and ``procedure_meta`` is the sidecar metadata dict for a
+        non-default lane (``None`` for ``era_d00``).
 
     Raises:
-        ValueError: If ``model_form.json`` is absent, if its policy is
-            not exactly ``era/0.0``, if the model did not converge, if
-            ``n_train`` or ``feature_names`` differ from the live
-            ordinal artifact, or if the model/feature validation fails.
+        ValueError: If ``model_form.json`` is absent, the policy (or,
+            for a non-default lane, the form name, ``l2_lambda`` or
+            sidecar) is wrong, the model did not converge, or
+            ``n_train``/``feature_names`` differ from the live ordinal
+            artifact, or the model/feature validation fails.
         FileNotFoundError: If an expected artifact file is missing.
         KeyError: If an artifact lacks a required key.
     """
+    lane = LANES[DEFAULT_LANE] if lane is None else lane
     tmp_dir = Path(tmp_dir)
     shadow_artifact = evaluate.load_model_form_artifact(
         tmp_dir.parent, tmp_dir.name
@@ -490,11 +909,48 @@ def _validate_shadow_artifacts(
     if shadow_artifact is None:
         raise ValueError("shadow artifacts lack model_form.json")
     policy = evaluate.model_form_map_scope_policy(shadow_artifact)
-    if policy != SHADOW_POLICY:
-        raise ValueError(
-            f"shadow model_form.json policy is {policy!r}, expected "
-            f"{SHADOW_POLICY!r}"
+    if lane.name == ARM:
+        if policy != lane.policy:
+            raise ValueError(
+                f"shadow model_form.json policy is {policy!r}, expected "
+                f"{lane.policy!r}"
+            )
+    else:
+        live_artifact = evaluate.load_model_form_artifact(
+            output_dir, version
         )
+        if live_artifact is None:
+            raise ValueError(
+                "live model_form.json is missing under "
+                f"{output_dir}/{version}"
+            )
+        live_policy = evaluate.model_form_map_scope_policy(
+            live_artifact
+        )
+        if policy != live_policy:
+            raise ValueError(
+                "shadow model_form.json policy is "
+                f"{policy!r}, expected the live policy "
+                f"{live_policy!r}"
+            )
+        form = shadow_artifact.get("model_form")
+        if not isinstance(form, dict):
+            raise ValueError(
+                "shadow model_form.json lacks a model_form object"
+            )
+        if form.get("name") != lane.model_form:
+            raise ValueError(
+                f"shadow model form is {form.get('name')!r}, "
+                f"expected {lane.model_form!r}"
+            )
+        raw_lambda = form.get("l2_lambda")
+        if raw_lambda is None or float(raw_lambda) != float(
+            lane.l2_lambda
+        ):
+            raise ValueError(
+                f"shadow l2_lambda is {raw_lambda!r}, expected "
+                f"{lane.l2_lambda!r}"
+            )
     model_fn = evaluate.model_form_model_fn_from_dir(tmp_dir, pms_df)
     if model_fn is None:
         raise ValueError("shadow model directory lacks model_form.json")
@@ -518,7 +974,12 @@ def _validate_shadow_artifacts(
         raise ValueError(
             "shadow feature_names differ from the live model's"
         )
-    return shadow_model, shadow_artifact
+    procedure_meta = None
+    if lane.name != ARM:
+        procedure_meta = _validate_procedure_sidecar(
+            tmp_dir, lane, shadow_artifact
+        )
+    return shadow_model, shadow_artifact, procedure_meta
 
 
 def _read_shadow_log(path) -> list[dict]:
@@ -667,22 +1128,36 @@ def _shadow_dir_from_args(args) -> Path:
 
     Returns:
         The explicit ``--shadow-dir`` path or
-        ``<output-dir>/shadow_era_d00``.
+        ``<output-dir>/<lane directory>`` (``shadow_era_d00`` for the
+        default lane).
 
     Raises:
-        Nothing.
+        ValueError: If ``args.lane`` is not a registered lane name
+            (propagated from :func:`_lane_from_args`).
     """
     if getattr(args, "shadow_dir", None):
         return Path(args.shadow_dir)
-    return Path(args.output_dir) / SHADOW_DIR_NAME
+    lane = _lane_from_args(args)
+    return Path(args.output_dir) / lane.dir_name
 
 
-def _remove_stale_train_dirs(parent: Path) -> int:
+def _remove_stale_train_dirs(
+    parent: Path,
+    prefix: str = TRAIN_TMP_PREFIX,
+    lane_name: str = ARM,
+) -> int:
     """Remove stale shadow train temp directories under a parent.
 
+    Only entries whose name starts with ``prefix`` are considered, so
+    sweeping one lane never removes another lane's temporary
+    directories.
+
     Args:
-        parent: Directory that may contain entries whose name starts
-            with :data:`TRAIN_TMP_PREFIX`.
+        parent: Directory that may contain stale train temp entries.
+        prefix: The temp-directory name prefix to sweep (default
+            :data:`TRAIN_TMP_PREFIX`, the era_d00 prefix).
+        lane_name: The lane name used in the INFO log line (default
+            :data:`ARM`).
 
     Returns:
         The number of stale directories removed; ``0`` when ``parent``
@@ -696,36 +1171,41 @@ def _remove_stale_train_dirs(parent: Path) -> int:
         return 0
     removed = 0
     for entry in sorted(parent.iterdir()):
-        if not entry.name.startswith(TRAIN_TMP_PREFIX):
+        if not entry.name.startswith(prefix):
             continue
         if not entry.is_dir() or entry.is_symlink():
             continue
         shutil.rmtree(entry, ignore_errors=True)
         logger.info(
-            "shadow era_d00: removed stale train temp dir %s", entry
+            "shadow %s: removed stale train temp dir %s",
+            lane_name,
+            entry,
         )
         removed += 1
     return removed
 
 
 def _run_train(args) -> int:
-    """Run the ``train`` subcommand end to end.
+    """Run the ``train`` subcommand end to end for the selected lane.
 
     Args:
         args: The parsed argparse namespace (``version``,
-            ``output_dir``, ``shadow_dir``).
+            ``output_dir``, ``shadow_dir``, ``lane``).
 
     Returns:
         ``0`` on success, a no-op or a handled skip; ``1`` when shadow
-        artifact validation fails.
+        artifact validation fails (the old shadow files stay untouched
+        and the temporary directory is removed).
 
     Raises:
-        ValueError: If an artifact directory would overwrite the live
-            model directory, or a required live artifact is missing.
+        ValueError: If ``args.lane`` is unknown, if an artifact
+            directory would overwrite the live model directory, or a
+            required live artifact is missing.
         FileNotFoundError: If a required table/artifact is missing.
         OSError / KeyError / TypeError: Propagated from I/O or
             artifact parsing.
     """
+    lane = _lane_from_args(args)
     output_dir = Path(args.output_dir)
     version = args.version
     shadow_dir = _shadow_dir_from_args(args)
@@ -740,28 +1220,33 @@ def _run_train(args) -> int:
     )
     if sidecar is None or sidecar.get("sha256") != current_sha:
         logger.warning(
-            "shadow era_d00: tables differ from the live training set; "
-            "skipping without writing"
+            "shadow %s: tables differ from the live training set; "
+            "skipping without writing",
+            lane.name,
         )
         _append_summary(
-            "shadow era_d00 train: skipped (tables differ from the live "
-            "training set)"
+            f"shadow {lane.name} train: skipped (tables differ from "
+            "the live training set)"
         )
         return 0
     live_training_sha = sidecar["sha256"]
     era_sha = _era_config_sha256()
     provenance_path = shadow_dir / PROVENANCE_FILENAME
     provenance = _load_provenance(provenance_path)
-    if provenance is not None and _provenance_current(
-        provenance,
-        output_dir,
-        version,
-        shadow_dir,
-        live_training_sha,
-        era_sha,
+    if (
+        provenance is not None
+        and _provenance_current(
+            provenance,
+            output_dir,
+            version,
+            shadow_dir,
+            live_training_sha,
+            era_sha,
+        )
+        and _provenance_matches_lane(provenance, lane)
     ):
-        logger.info("shadow era d00: up to date")
-        _append_summary("shadow era_d00 train: up to date")
+        logger.info("shadow %s: up to date", lane.name)
+        _append_summary(f"shadow {lane.name} train: up to date")
         return 0
 
     live_model_form = evaluate.load_model_form_artifact(
@@ -788,53 +1273,71 @@ def _run_train(args) -> int:
             raise RuntimeError(f"drivers.splits.main exited {rc}")
 
     shadow_dir.parent.mkdir(parents=True, exist_ok=True)
-    _remove_stale_train_dirs(shadow_dir.parent)
+    _remove_stale_train_dirs(
+        shadow_dir.parent, lane.tmp_prefix, lane.name
+    )
     tmp = Path(
         tempfile.mkdtemp(
-            prefix=TRAIN_TMP_PREFIX,
+            prefix=lane.tmp_prefix,
             dir=str(shadow_dir.parent),
         )
     )
     try:
         _validate_artifact_dir(tmp, output_dir, version)
-        rc = train_model_form.main(
-            [
-                "--version",
-                version,
-                "--output-dir",
-                str(output_dir),
-                "--model-form",
-                "adopted",
-                "--map-scope",
-                "era:0",
-                "--artifact-dir",
-                str(tmp),
+        train_argv = [
+            "--version",
+            version,
+            "--output-dir",
+            str(output_dir),
+            "--model-form",
+            lane.model_form,
+        ]
+        if lane.map_scope_arg is not None:
+            train_argv += ["--map-scope", lane.map_scope_arg]
+        if lane.temperature_procedure is not None:
+            train_argv += [
+                "--temperature-procedure",
+                lane.temperature_procedure,
             ]
-        )
+        train_argv += ["--artifact-dir", str(tmp)]
+        rc = train_model_form.main(train_argv)
         if rc != 0:
             raise RuntimeError(f"drivers.train_model_form.main exited {rc}")
         pms_df = evaluate.load_player_map_stats_table(
             output_dir, version
         )
         try:
-            shadow_model, _shadow_artifact = (
+            shadow_model, _shadow_artifact, procedure_meta = (
                 _validate_shadow_artifacts(
-                    tmp, output_dir, version, pms_df
+                    tmp, output_dir, version, pms_df, lane
                 )
             )
         except Exception as exc:  # noqa: BLE001 - validation failure path
             logger.warning(
-                "shadow era_d00: trained artifact validation failed "
+                "shadow %s: trained artifact validation failed "
                 "(%s: %s); keeping old shadow files",
+                lane.name,
                 type(exc).__name__,
                 exc,
             )
             _append_summary(
-                "shadow era_d00 train: validation failed; old files kept"
+                f"shadow {lane.name} train: validation failed; old "
+                "files kept"
             )
             shutil.rmtree(tmp, ignore_errors=True)
             tmp = None
             return 1
+        at_bound = bool(
+            procedure_meta is not None
+            and procedure_meta["temperature_at_bound"]
+        )
+        if at_bound:
+            logger.warning(
+                "shadow %s: temperature %.6f is at a temperature grid "
+                "bound; serving it as fitted",
+                lane.name,
+                procedure_meta["temperature"],
+            )
         feature_matches = evaluate.load_feature_matches_table(
             output_dir, version
         )
@@ -844,7 +1347,11 @@ def _run_train(args) -> int:
             maps_df,
             pms_df,
             output_dir / "tier2",
-            context="shadow_era",
+            context=(
+                "shadow_era"
+                if lane.name == ARM
+                else f"shadow_{lane.name}"
+            ),
         )
         cold_start_priors_count = len(ratings or {})
         shadow_dir.mkdir(parents=True, exist_ok=True)
@@ -852,15 +1359,32 @@ def _run_train(args) -> int:
             os.replace(tmp / name, shadow_dir / name)
         shutil.rmtree(tmp, ignore_errors=True)
         tmp = None
+        if lane.name == ARM:
+            policy_obj = lane.policy
+            map_scope_value = {
+                "scope": policy_obj.scope,
+                "discount": float(policy_obj.discount),
+            }
+            model_form_value = live_model_form["model_form"]["name"]
+        else:
+            live_policy = evaluate.model_form_map_scope_policy(
+                live_model_form
+            )
+            map_scope_value = (
+                None
+                if live_policy is None
+                else {
+                    "scope": live_policy.scope,
+                    "discount": float(live_policy.discount),
+                }
+            )
+            model_form_value = lane.model_form
         provenance = {
             "schema": SCHEMA_VERSION,
             "artifact": "shadow_provenance",
-            "arm": ARM,
-            "map_scope_policy": {
-                "scope": SHADOW_POLICY.scope,
-                "discount": float(SHADOW_POLICY.discount),
-            },
-            "model_form": live_model_form["model_form"]["name"],
+            "arm": lane.name,
+            "map_scope_policy": map_scope_value,
+            "model_form": model_form_value,
             "live_model_version": live_model_version,
             "live_ordinal_sha256": _file_sha256(
                 output_dir / version / ORDINAL_FILENAME
@@ -887,15 +1411,35 @@ def _run_train(args) -> int:
             "cold_start_priors_count": cold_start_priors_count,
             "trained_at": _trained_at_now(),
         }
+        if procedure_meta is not None:
+            provenance["live_model_form"] = live_model_form[
+                "model_form"
+            ]["name"]
+            provenance.update(procedure_meta)
         _write_json_atomic(provenance_path, provenance)
         logger.info(
-            "shadow era_d00: trained on %d maps (converged=%s, "
+            "shadow %s: trained on %d maps (converged=%s, "
             "cold_start_priors=%d)",
+            lane.name,
             shadow_model.n_train,
             shadow_model.converged,
             cold_start_priors_count,
         )
-        _append_summary("shadow era_d00 train: trained")
+        if procedure_meta is not None:
+            logger.info(
+                "shadow %s: T=%.6f T_all=%.6f procedure=%s folds=%s "
+                "rows=%d",
+                lane.name,
+                procedure_meta["temperature"],
+                procedure_meta["temperature_oof_all"],
+                procedure_meta["temperature_procedure"],
+                procedure_meta["folds_used"],
+                procedure_meta["n_rows_used"],
+            )
+        _append_summary(
+            f"shadow {lane.name} train: trained"
+            + (" (T at bound)" if at_bound else "")
+        )
         return 0
     finally:
         if tmp is not None and tmp.exists():
@@ -904,7 +1448,7 @@ def _run_train(args) -> int:
 
 def _build_scorer(
     output_dir, version: str, shadow_dir, pre_debut_entries,
-    cold_start_priors_map,
+    cold_start_priors_map, lane=None,
 ):
     """Build the two-arm map scorer with the flat-prior fallback.
 
@@ -915,6 +1459,8 @@ def _build_scorer(
         pre_debut_entries: The loaded pre-debut entries, or ``None``.
         cold_start_priors_map: The loaded cold-start priors mapping, or
             ``None``.
+        lane: Optional :class:`ShadowLane`; ``None`` means the default
+            ``era_d00`` lane. Its ``name`` is the shadow arm key.
 
     Returns:
         A ``(scorer, cold_start_priors_used)`` pair: the callable from
@@ -930,9 +1476,10 @@ def _build_scorer(
         FileNotFoundError: If a required table/artifact is missing.
         KeyError: If a table/artifact lacks a required column/key.
     """
+    lane = LANES[DEFAULT_LANE] if lane is None else lane
     model_dirs = {
         "live": Path(output_dir) / version,
-        ARM: Path(shadow_dir),
+        lane.name: Path(shadow_dir),
     }
     kwargs: dict[str, object] = {}
     if pre_debut_entries is not None:
@@ -947,8 +1494,9 @@ def _build_scorer(
         if cold_start_priors_map is None:
             raise
         logger.warning(
-            "shadow era_d00: scorer construction with cold-start priors "
+            "shadow %s: scorer construction with cold-start priors "
             "failed (%s); reconstructing without priors (flat default)",
+            lane.name,
             exc,
         )
         retry_kwargs = dict(kwargs)
@@ -974,8 +1522,17 @@ def _build_shadow_entry(
     scored: dict,
     parity_checked: int,
     parity_mismatched: int,
+    *,
+    lane=None,
+    shadow_model: dict | None = None,
 ) -> dict:
     """Build one shadow log entry (log_schema 1).
+
+    The entry always has the era_d00 fields with ``arms = {"live":
+    {...}, <lane name>: {...}}`` and ``kind = lane.log_kind``. For a
+    non-default lane a ``shadow_model`` block (the D6 per-retrain model
+    metadata copied from the provenance) is added before the
+    ``content_hash`` is computed, so a retrain changes the hash.
 
     Args:
         fixture: The contract-validated predictions.json fixture dict.
@@ -994,6 +1551,10 @@ def _build_shadow_entry(
         parity_checked: Number of greedy maps checked against the live
             artifact.
         parity_mismatched: Number of parity mismatches.
+        lane: Optional :class:`ShadowLane`; ``None`` means the default
+            ``era_d00`` lane.
+        shadow_model: Optional ``shadow_model`` block to record (the
+            new lane only; ``None`` adds no block).
 
     Returns:
         The JSON-serializable shadow entry dict including
@@ -1004,17 +1565,18 @@ def _build_shadow_entry(
             lacks an arm/map.
         TypeError: If a probability cannot be coerced to float.
     """
+    lane = LANES[DEFAULT_LANE] if lane is None else lane
     live_arm = {
         map_name: [float(value) for value in probs]
         for map_name, probs in scored["live"]
     }
-    era_arm = {
+    shadow_arm = {
         map_name: [float(value) for value in probs]
-        for map_name, probs in scored[ARM]
+        for map_name, probs in scored[lane.name]
     }
     entry = {
         "log_schema": LOG_SCHEMA,
-        "kind": "shadow_era_d00",
+        "kind": lane.log_kind,
         "match_id": fixture["match_id"],
         "event": fixture["event"],
         "scheduled_at": fixture["scheduled_at"],
@@ -1037,37 +1599,40 @@ def _build_shadow_entry(
         "shadow_provenance_sha256": provenance_sha,
         "cold_start_priors_used": bool(cold_start_priors_used),
         "pool": list(pool),
-        "arms": {"live": live_arm, ARM: era_arm},
+        "arms": {"live": live_arm, lane.name: shadow_arm},
         "live_parity": {
             "checked": int(parity_checked),
             "mismatched": int(parity_mismatched),
         },
     }
+    if shadow_model is not None:
+        entry["shadow_model"] = dict(shadow_model)
     entry["content_hash"] = _shadow_content_hash(entry)
     return entry
 
 
 def _run_forecast(args) -> int:
-    """Run the ``forecast`` subcommand end to end.
+    """Run the ``forecast`` subcommand end to end for the selected lane.
 
     Args:
         args: The parsed argparse namespace (``version``,
             ``site_version``, ``output_dir``, ``shadow_dir``,
-            ``max_seconds``).
+            ``max_seconds``, ``lane``).
 
     Returns:
         ``0`` on success, a no-op or a handled skip.
 
     Raises:
+        ValueError: If ``args.lane`` is unknown, if the predictions
+            artifact is malformed or fails contract validation, if the
+            existing shadow log is malformed, or if the artifact's
+            generated_at is unparseable (propagated).
         FileNotFoundError: If the site predictions artifact is missing
-            (propagated).
-        ValueError: If the predictions artifact is malformed or fails
-            contract validation, if the existing shadow log is
-            malformed, or if the artifact's generated_at is unparseable
             (propagated).
         OSError / KeyError / TypeError: Propagated from table reads,
             artifact parsing or the log write.
     """
+    lane = _lane_from_args(args)
     output_dir = Path(args.output_dir)
     version = args.version
     site_version = (
@@ -1083,27 +1648,32 @@ def _run_forecast(args) -> int:
     contract.validate_artifact(artifact)
     as_of = artifact["generated_at"]
     fixtures = list(artifact["fixtures"])
+    provenance_path = shadow_dir / PROVENANCE_FILENAME
     if not fixtures:
+        suffix = _temperature_suffix(
+            lane, _load_provenance(provenance_path)
+        )
         logger.info(
-            "shadow era_d00: predictions.json has zero fixtures; no-op"
+            "shadow %s: predictions.json has zero fixtures; no-op",
+            lane.name,
         )
         _append_summary(
-            "shadow era_d00 forecast: 0 fixtures, 0 appended, "
-            "0 skipped, parity 0/0"
+            f"shadow {lane.name} forecast: 0 fixtures, 0 appended, "
+            f"0 skipped, parity 0/0{suffix}"
         )
         return 0
 
-    provenance_path = shadow_dir / PROVENANCE_FILENAME
     provenance = _load_provenance(provenance_path)
     if provenance is None:
         logger.warning(
-            "shadow era_d00: shadow stale/absent (%s missing or "
+            "shadow %s: shadow stale/absent (%s missing or "
             "malformed); appending nothing",
+            lane.name,
             provenance_path,
         )
         _append_summary(
-            "shadow era_d00 forecast: shadow stale/absent; nothing "
-            "appended"
+            f"shadow {lane.name} forecast: shadow stale/absent; "
+            "nothing appended"
         )
         return 0
     live_training_sha = _live_training_set_sha256(output_dir, version)
@@ -1118,17 +1688,35 @@ def _run_forecast(args) -> int:
         shadow_dir,
         live_training_sha,
         era_sha,
-    )
+    ) and _provenance_matches_lane(provenance, lane)
     if not paired:
+        suffix = _temperature_suffix(lane, provenance)
         logger.warning(
-            "shadow era_d00: shadow stale/absent (provenance pairing "
-            "mismatch); appending nothing"
+            "shadow %s: shadow stale/absent (provenance pairing "
+            "mismatch); appending nothing",
+            lane.name,
         )
         _append_summary(
-            "shadow era_d00 forecast: shadow stale/absent; nothing "
-            "appended"
+            f"shadow {lane.name} forecast: shadow stale/absent; "
+            f"nothing appended{suffix}"
         )
         return 0
+    shadow_model_block = None
+    if lane.name != ARM:
+        try:
+            shadow_model_block = _shadow_model_block(provenance)
+        except (KeyError, TypeError):
+            suffix = _temperature_suffix(lane, provenance)
+            logger.warning(
+                "shadow %s: shadow stale/absent (provenance lacks "
+                "shadow_model metadata); appending nothing",
+                lane.name,
+            )
+            _append_summary(
+                f"shadow {lane.name} forecast: shadow stale/absent; "
+                f"nothing appended{suffix}"
+            )
+            return 0
 
     pre_debut_entries, cold_start_priors_map = (
         export_predictions.predictor_inputs(output_dir, version)
@@ -1139,6 +1727,7 @@ def _run_forecast(args) -> int:
         shadow_dir,
         pre_debut_entries,
         cold_start_priors_map,
+        lane,
     )
     era_config = _load_era_config()
     as_of_dt = datetime.fromisoformat(as_of)
@@ -1175,8 +1764,9 @@ def _run_forecast(args) -> int:
         ):
             left = len(sorted_fixtures) - index
             logger.warning(
-                "shadow era_d00: time budget %.1fs reached; %d "
+                "shadow %s: time budget %.1fs reached; %d "
                 "fixture(s) left unscheduled",
+                lane.name,
                 float(args.max_seconds),
                 left,
             )
@@ -1211,8 +1801,9 @@ def _run_forecast(args) -> int:
                     parity_mismatched += 1
             if parity_mismatched:
                 logger.warning(
-                    "shadow era_d00: fixture %s live parity mismatch "
+                    "shadow %s: fixture %s live parity mismatch "
                     "%d/%d",
+                    lane.name,
                     fixture["match_id"],
                     parity_mismatched,
                     parity_checked,
@@ -1231,10 +1822,13 @@ def _run_forecast(args) -> int:
                 scored,
                 parity_checked,
                 parity_mismatched,
+                lane=lane,
+                shadow_model=shadow_model_block,
             )
         except (ValueError, KeyError, config_mod.ConfigError) as exc:
             logger.warning(
-                "shadow era_d00: fixture %s skipped (%s: %s)",
+                "shadow %s: fixture %s skipped (%s: %s)",
+                lane.name,
                 fixture.get("match_id"),
                 type(exc).__name__,
                 exc,
@@ -1256,10 +1850,11 @@ def _run_forecast(args) -> int:
     if new_entries:
         _write_shadow_log_atomic(log_path, existing_text, new_entries)
     matched = total_checked - total_mismatched
+    suffix = _temperature_suffix(lane, provenance)
     summary = (
-        f"shadow {ARM} forecast: {len(fixtures)} fixtures, "
+        f"shadow {lane.name} forecast: {len(fixtures)} fixtures, "
         f"{appended} appended, {skipped} skipped, "
-        f"parity {matched}/{total_checked}"
+        f"parity {matched}/{total_checked}{suffix}"
     )
     logger.info(summary)
     _append_summary(summary)
@@ -1275,20 +1870,23 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
     Returns:
         An ``argparse.Namespace`` with ``subcommand`` in
-        ``{"train", "forecast"}``, ``version`` (default ``"v1"``),
-        ``output_dir`` (default ``data``), ``shadow_dir`` (default
-        ``None`` meaning ``<output-dir>/shadow_era_d00``), and for
-        ``forecast`` also ``site_version`` (default ``None`` meaning
-        ``version``) and ``max_seconds`` (default ``600``, int).
+        ``{"train", "forecast"}``, ``lane`` (default ``"era_d00"``,
+        choices are the keys of :data:`LANES`), ``version`` (default
+        ``"v1"``), ``output_dir`` (default ``data``), ``shadow_dir``
+        (default ``None`` meaning ``<output-dir>/<lane directory>``),
+        and for ``forecast`` also ``site_version`` (default ``None``
+        meaning ``version``) and ``max_seconds`` (default ``600``,
+        int).
 
     Raises:
         SystemExit: On invalid arguments (argparse's standard
-            behaviour), including a negative ``--max-seconds``.
+            behaviour), including a negative ``--max-seconds`` or an
+            unknown ``--lane``.
     """
     parser = argparse.ArgumentParser(
         description=(
-            "Train or forecast the M45 era_d00 shadow arm (never "
-            "displayed; never alters live outputs)."
+            "Train or forecast an M45/M56c shadow arm (era_d00 or "
+            "l0p1_last2; never displayed; never alters live outputs)."
         )
     )
     subparsers = parser.add_subparsers(
@@ -1296,6 +1894,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     train = subparsers.add_parser(
         "train", help="train the shadow arm in lock-step with live"
+    )
+    train.add_argument(
+        "--lane",
+        choices=tuple(LANES),
+        default=DEFAULT_LANE,
+        help="shadow lane (default: era_d00)",
     )
     train.add_argument(
         "--version", default="v1", help="dataset version (default: v1)"
@@ -1309,12 +1913,19 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--shadow-dir",
         default=None,
         help=(
-            "shadow directory (default: "
-            "<output-dir>/shadow_era_d00)"
+            "shadow directory (default: <output-dir>/shadow_era_d00 "
+            "for era_d00, <output-dir>/shadow_l0p1_last2 for "
+            "l0p1_last2)"
         ),
     )
     forecast = subparsers.add_parser(
         "forecast", help="score both arms on every scheduled-era pool map"
+    )
+    forecast.add_argument(
+        "--lane",
+        choices=tuple(LANES),
+        default=DEFAULT_LANE,
+        help="shadow lane (default: era_d00)",
     )
     forecast.add_argument(
         "--version", default="v1", help="dataset version (default: v1)"
@@ -1336,8 +1947,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--shadow-dir",
         default=None,
         help=(
-            "shadow directory (default: "
-            "<output-dir>/shadow_era_d00)"
+            "shadow directory (default: <output-dir>/shadow_era_d00 "
+            "for era_d00, <output-dir>/shadow_l0p1_last2 for "
+            "l0p1_last2)"
         ),
     )
     forecast.add_argument(

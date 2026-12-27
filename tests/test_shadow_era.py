@@ -1430,3 +1430,810 @@ def test_remove_stale_train_dirs_only_real_prefixed_dirs(tmp_path):
         assert (link / "file.txt").exists()
     missing = tmp_path / "missing"
     assert shadow_era._remove_stale_train_dirs(missing) == 0
+
+
+# --- M56c (task 165): l0p1_last2 shadow lane ------------------------------
+
+_LANE = "l0p1_last2"
+_LANE_DIR = "shadow_l0p1_last2"
+
+
+def _write_lane_artifacts(artifact_dir, **variant):
+    """Write a lane artifact directory plus its procedure sidecar.
+
+    Writes the standard 14-feature arm artifacts with the lane's
+    ``m56_l2_0p1`` ``model_form.json`` (no policy unless overridden)
+    and, unless ``sidecar=False``, a ``temperature_procedure.json``.
+
+    Args:
+        artifact_dir: Flat directory to write the artifacts into.
+        **variant: Optional knobs: ``form`` (default ``"m56_l2_0p1"``),
+            ``l2_lambda`` (override the model form lambda),
+            ``policy`` (MapScopePolicy or ``None``), ``sidecar``
+            (bool), ``procedure``, ``sidecar_temperature``,
+            ``n_rows_used``, ``n_calibration``, ``t_grid_min``,
+            ``t_grid_max``, ``n_train``, ``converged`` and
+            ``wrong_features``.
+
+    Returns:
+        Nothing.
+
+    Raises:
+        OSError: If an artifact file cannot be written.
+    """
+    from drivers import train_model_form
+
+    artifact_dir = Path(artifact_dir)
+    _write_arm_dir(artifact_dir, variant.get("policy"))
+    model_path = artifact_dir / shadow_era.ORDINAL_FILENAME
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    if "n_train" in variant:
+        model["n_train"] = variant["n_train"]
+    if "converged" in variant:
+        model["converged"] = variant["converged"]
+    if variant.get("wrong_features"):
+        from models import _shared
+
+        model["feature_names"] = list(_shared.FEATURE_NAMES)
+        model["coefficients"] = model["coefficients"][:13]
+        model["standardizer_means"] = (
+            model["standardizer_means"][:13]
+        )
+        model["standardizer_stds"] = model["standardizer_stds"][:13]
+    model_path.write_text(
+        json.dumps(model, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    form = variant.get("form", "m56_l2_0p1")
+    form_artifact = train_model_form.model_form_artifact(
+        form, map_scope_policy=variant.get("policy")
+    )
+    if "l2_lambda" in variant:
+        form_artifact["model_form"]["l2_lambda"] = variant[
+            "l2_lambda"
+        ]
+    (artifact_dir / shadow_era.MODEL_FORM_FILENAME).write_text(
+        json.dumps(form_artifact, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    if variant.get("sidecar", True):
+        temp_obj = json.loads(
+            (
+                artifact_dir / shadow_era.TEMPERATURE_FILENAME
+            ).read_text(encoding="utf-8")
+        )
+        temperature = variant.get(
+            "sidecar_temperature", float(temp_obj["temperature"])
+        )
+        n_rows = variant.get("n_rows_used", 7)
+        n_cal = variant.get("n_calibration", n_rows)
+        sidecar = {
+            "artifact": "temperature_procedure",
+            "schema": 1,
+            "procedure": variant.get("procedure", "oof_last2"),
+            "temperature": temperature,
+            "temperature_oof_all": 2.5,
+            "folds_used": [4, 5],
+            "n_rows_used": n_rows,
+            "n_calibration": n_cal,
+            "calibration_nll_at_t1": 1.0,
+            "calibration_nll_at_t_star": 0.9,
+            "t_grid_min": variant.get("t_grid_min", 0.05),
+            "t_grid_max": variant.get("t_grid_max", 20.0),
+        }
+        (
+            artifact_dir / shadow_era.TEMPERATURE_PROCEDURE_FILENAME
+        ).write_text(
+            json.dumps(sidecar, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+
+def _stub_lane_train_model_form(monkeypatch, **variant):
+    """Patch train_model_form.main with a lane artifact-writing stub.
+
+    Args:
+        monkeypatch: The pytest monkeypatch fixture.
+        **variant: Variant knobs forwarded to
+            :func:`_write_lane_artifacts`.
+
+    Returns:
+        The recorded list of argv lists.
+
+    Raises:
+        Nothing.
+    """
+    calls = []
+
+    def fake_main(argv):
+        """Write lane artifacts into --artifact-dir and return 0.
+
+        Args:
+            argv: The train_model_form CLI argv.
+
+        Returns:
+            ``0``.
+
+        Raises:
+            Nothing.
+        """
+        calls.append(list(argv))
+        artifact_dir = Path(
+            argv[argv.index("--artifact-dir") + 1]
+        )
+        _write_lane_artifacts(artifact_dir, **variant)
+        return 0
+
+    monkeypatch.setattr(
+        shadow_era.train_model_form, "main", fake_main
+    )
+    return calls
+
+
+def _lane_provenance_dict(output_dir, version, shadow_dir):
+    """Build a pairing-valid l0p1_last2 provenance dict.
+
+    Args:
+        output_dir: The parent directory holding the live version.
+        version: The live dataset version subdirectory name.
+        shadow_dir: The lane shadow model directory.
+
+    Returns:
+        The provenance dict (all D5 keys).
+
+    Raises:
+        OSError: If a file hash cannot be read.
+    """
+    output_dir = Path(output_dir)
+    live_dir = output_dir / version
+    shadow_dir = Path(shadow_dir)
+    return {
+        "schema": 1,
+        "artifact": "shadow_provenance",
+        "arm": _LANE,
+        "map_scope_policy": None,
+        "model_form": "m56_l2_0p1",
+        "live_model_form": "m48_sep_wide",
+        "l2_lambda": 0.1,
+        "temperature_procedure": "oof_last2",
+        "temperature": 0.5,
+        "temperature_oof_all": 2.5,
+        "folds_used": [4, 5],
+        "n_folds_used": 2,
+        "n_rows_used": 7,
+        "n_calibration": 7,
+        "calibration_nll_at_t1": 1.0,
+        "calibration_nll_at_t_star": 0.9,
+        "temperature_at_bound": False,
+        "live_model_version": "deadbeef",
+        "live_ordinal_sha256": shadow_era._file_sha256(
+            live_dir / shadow_era.ORDINAL_FILENAME
+        ),
+        "live_temperature_sha256": shadow_era._file_sha256(
+            live_dir / shadow_era.TEMPERATURE_FILENAME
+        ),
+        "live_model_form_sha256": shadow_era._file_sha256(
+            live_dir / shadow_era.MODEL_FORM_FILENAME
+        ),
+        "live_training_set_sha256": (
+            shadow_era._live_training_set_sha256(output_dir, version)
+        ),
+        "era_config_sha256": shadow_era._era_config_sha256(),
+        "shadow_ordinal_sha256": shadow_era._file_sha256(
+            shadow_dir / shadow_era.ORDINAL_FILENAME
+        ),
+        "shadow_temperature_sha256": shadow_era._file_sha256(
+            shadow_dir / shadow_era.TEMPERATURE_FILENAME
+        ),
+        "shadow_model_form_sha256": shadow_era._file_sha256(
+            shadow_dir / shadow_era.MODEL_FORM_FILENAME
+        ),
+        "n_train": 10,
+        "converged": True,
+        "cold_start_priors_count": 0,
+        "trained_at": "2026-12-26T00:00:00",
+    }
+
+
+def _write_lane_provenance(
+    output_dir, version, shadow_dir, **overrides
+):
+    """Write a pairing-valid l0p1_last2 shadow_provenance.json.
+
+    Args:
+        output_dir: The parent directory holding the live version.
+        version: The live dataset version subdirectory name.
+        shadow_dir: The lane shadow model directory.
+        **overrides: Key/value overrides applied to the dict.
+
+    Returns:
+        The written provenance dict.
+
+    Raises:
+        OSError: If the file cannot be written.
+    """
+    provenance = _lane_provenance_dict(
+        output_dir, version, shadow_dir
+    )
+    provenance.update(overrides)
+    path = Path(shadow_dir) / shadow_era.PROVENANCE_FILENAME
+    path.write_text(
+        json.dumps(provenance, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return provenance
+
+
+def _setup_lane_forecast_tree(tmp_path):
+    """Build a live version plus a trained l0p1_last2 shadow dir.
+
+    Args:
+        tmp_path: The pytest temporary directory.
+
+    Returns:
+        An ``(output_dir, live_dir, shadow_dir, tables)`` tuple.
+
+    Raises:
+        OSError: If files cannot be written.
+    """
+    tables = _league()
+    output_dir = tmp_path / "data"
+    live_dir = _write_live_version(output_dir, tables)
+    shadow_dir = output_dir / _LANE_DIR
+    _write_arm_dir(shadow_dir, None)
+    _write_lane_provenance(output_dir, _VERSION, shadow_dir)
+    return output_dir, live_dir, shadow_dir, tables
+
+
+def _forecast_lane(output_dir, *, max_seconds=600):
+    """Run the l0p1_last2 forecast subcommand on a synthetic tree.
+
+    Args:
+        output_dir: The parent output directory.
+        max_seconds: The ``--max-seconds`` value.
+
+    Returns:
+        The subcommand return code.
+
+    Raises:
+        Propagated from :func:`drivers.shadow_era.main`.
+    """
+    return shadow_era.main(
+        [
+            "forecast",
+            "--lane",
+            _LANE,
+            "--version",
+            _VERSION,
+            "--site-version",
+            _SITE_VERSION,
+            "--output-dir",
+            str(output_dir),
+            "--max-seconds",
+            str(max_seconds),
+        ]
+    )
+
+
+def _train_lane(output_dir, *extra):
+    """Run the l0p1_last2 train subcommand on a synthetic tree.
+
+    Args:
+        output_dir: The parent output directory.
+        *extra: Extra CLI arguments appended before --version.
+
+    Returns:
+        The subcommand return code.
+
+    Raises:
+        Propagated from :func:`drivers.shadow_era.main`.
+    """
+    return shadow_era.main(
+        [
+            "train",
+            "--lane",
+            _LANE,
+            *extra,
+            "--version",
+            _VERSION,
+            "--output-dir",
+            str(output_dir),
+        ]
+    )
+
+
+def _lane_provenance_expected():
+    """Return the D6 shadow_model block for the default lane fixture.
+
+    Args:
+        Nothing.
+
+    Returns:
+        The expected ``shadow_model`` block dict for a provenance
+        written by :func:`_write_lane_provenance`.
+
+    Raises:
+        Nothing.
+    """
+    return {
+        "model_form": "m56_l2_0p1",
+        "l2_lambda": 0.1,
+        "temperature_procedure": "oof_last2",
+        "temperature": 0.5,
+        "temperature_oof_all": 2.5,
+        "folds_used": [4, 5],
+        "n_folds_used": 2,
+        "n_rows_used": 7,
+        "n_calibration": 7,
+        "temperature_at_bound": False,
+        "n_train": 10,
+        "trained_at": "2026-12-26T00:00:00",
+        "ordinal_sha256": "PLACEHOLDER",
+        "temperature_sha256": "PLACEHOLDER",
+        "model_form_sha256": "PLACEHOLDER",
+        "live_training_set_sha256": "PLACEHOLDER",
+    }
+
+
+# The new-lane train argv is exactly the form, procedure and artifact
+# dir with no --map-scope, and the provenance carries the D5 keys.
+def test_lane_train_argv_and_provenance(tmp_path, monkeypatch):
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    train_calls = _stub_lane_train_model_form(monkeypatch)
+    split_calls = _stub_splits(monkeypatch)
+    rc = _train_lane(output_dir)
+    assert rc == 0
+    assert len(split_calls) == 1
+    assert len(train_calls) == 1
+    argv = train_calls[0]
+    assert argv[:4] == [
+        "--version",
+        _VERSION,
+        "--output-dir",
+        str(output_dir),
+    ]
+    assert argv[4:8] == [
+        "--model-form",
+        "m56_l2_0p1",
+        "--temperature-procedure",
+        "oof_last2",
+    ]
+    assert argv[8] == "--artifact-dir"
+    assert "--map-scope" not in argv
+    shadow_dir = output_dir / _LANE_DIR
+    assert not (output_dir / shadow_era.SHADOW_DIR_NAME).exists()
+    prov = json.loads(
+        (shadow_dir / shadow_era.PROVENANCE_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    for key in (
+        "arm",
+        "map_scope_policy",
+        "model_form",
+        "live_model_form",
+        "l2_lambda",
+        "temperature_procedure",
+        "temperature",
+        "temperature_oof_all",
+        "folds_used",
+        "n_folds_used",
+        "n_rows_used",
+        "n_calibration",
+        "calibration_nll_at_t1",
+        "calibration_nll_at_t_star",
+        "temperature_at_bound",
+        "shadow_ordinal_sha256",
+        "shadow_temperature_sha256",
+        "shadow_model_form_sha256",
+        "live_training_set_sha256",
+        "trained_at",
+        "n_train",
+        "converged",
+        "cold_start_priors_count",
+    ):
+        assert key in prov, key
+    assert prov["arm"] == _LANE
+    assert prov["model_form"] == "m56_l2_0p1"
+    assert prov["live_model_form"] == "m48_sep_wide"
+    assert prov["map_scope_policy"] is None
+    assert prov["l2_lambda"] == 0.1
+    assert prov["temperature_procedure"] == "oof_last2"
+    assert prov["temperature"] == 0.5
+    assert prov["folds_used"] == [4, 5]
+    assert prov["n_folds_used"] == 2
+    assert prov["n_rows_used"] == 7
+    assert prov["n_calibration"] == 7
+    assert prov["temperature_at_bound"] is False
+    assert prov["converged"] is True
+    assert prov["n_train"] == 10
+    assert not (
+        shadow_dir / shadow_era.TEMPERATURE_PROCEDURE_FILENAME
+    ).exists()
+    assert list(output_dir.glob("shadow_l0p1_last2_train.*")) == []
+    for name in shadow_era.ARTIFACT_FILES:
+        assert (shadow_dir / name).exists()
+
+
+# Validation failures keep the old files and return 1; the temp dir is
+# removed and no sidecar is left in the shadow dir.
+@pytest.mark.parametrize(
+    "variant",
+    [
+        {"form": "m48_sep_wide"},
+        {"l2_lambda": 1.0},
+        {"sidecar": False},
+        {"procedure": "off"},
+        {"sidecar_temperature": 0.75},
+        {"n_train": 999},
+        {"policy": shadow_era.SHADOW_POLICY},
+        {"n_calibration": 99},
+        {"converged": False},
+        {"wrong_features": True},
+    ],
+)
+def test_lane_validation_failures_keep_old_files(
+    tmp_path, monkeypatch, variant
+):
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    shadow_dir = output_dir / _LANE_DIR
+    shadow_dir.mkdir(parents=True)
+    sentinel = shadow_dir / shadow_era.ORDINAL_FILENAME
+    sentinel.write_text("old-ordinal", encoding="utf-8")
+    _stub_lane_train_model_form(monkeypatch, **variant)
+    _stub_splits(monkeypatch)
+    rc = _train_lane(output_dir)
+    assert rc == 1
+    assert sentinel.read_text(encoding="utf-8") == "old-ordinal"
+    assert not (
+        shadow_dir / shadow_era.PROVENANCE_FILENAME
+    ).exists()
+    assert not (
+        shadow_dir / shadow_era.TEMPERATURE_PROCEDURE_FILENAME
+    ).exists()
+    assert list(output_dir.glob("shadow_l0p1_last2_train.*")) == []
+
+
+# T at a grid bound is trained and flagged, with a WARNING and the
+# summary suffix.
+def test_lane_temperature_at_bound_warns_and_trains(
+    tmp_path, monkeypatch, caplog
+):
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    _stub_lane_train_model_form(monkeypatch, t_grid_max=0.5)
+    _stub_splits(monkeypatch)
+    summary_path = tmp_path / "summary.txt"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
+    caplog.set_level(logging.WARNING)
+    rc = _train_lane(output_dir)
+    assert rc == 0
+    prov = json.loads(
+        (
+            output_dir
+            / _LANE_DIR
+            / shadow_era.PROVENANCE_FILENAME
+        ).read_text(encoding="utf-8")
+    )
+    assert prov["temperature_at_bound"] is True
+    assert "grid bound" in caplog.text
+    summary = summary_path.read_text(encoding="utf-8")
+    assert "(T at bound)" in summary
+
+
+# An up-to-date lane train is a no-op; a provenance with a wrong arm,
+# model_form or temperature_procedure retrains.
+def test_lane_up_to_date_and_stale_identity_retrains(
+    tmp_path, monkeypatch
+):
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    train_calls = _stub_lane_train_model_form(monkeypatch)
+    _stub_splits(monkeypatch)
+    assert _train_lane(output_dir) == 0
+    assert len(train_calls) == 1
+    assert _train_lane(output_dir) == 0
+    assert len(train_calls) == 1
+    prov_path = (
+        output_dir / _LANE_DIR / shadow_era.PROVENANCE_FILENAME
+    )
+    for field, wrong in (
+        ("arm", "era_d00"),
+        ("model_form", "m48_sep_wide"),
+        ("temperature_procedure", "off"),
+    ):
+        prov = json.loads(prov_path.read_text(encoding="utf-8"))
+        prov[field] = wrong
+        prov_path.write_text(
+            json.dumps(prov, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        before = len(train_calls)
+        assert _train_lane(output_dir) == 0
+        assert len(train_calls) == before + 1, field
+        fixed = json.loads(prov_path.read_text(encoding="utf-8"))
+        assert fixed[field] != wrong
+
+
+# The lane forecast entry has kind shadow_l0p1_last2, both arms, a
+# shadow_model block copied from the provenance, sorted keys, a content
+# hash and a summary line with T=; a retrain appends again and an
+# unchanged rerun appends nothing.
+def test_lane_forecast_entry_retrain_and_dedupe(
+    tmp_path, caplog
+):
+    output_dir, live_dir, shadow_dir, tables = (
+        _setup_lane_forecast_tree(tmp_path)
+    )
+    probs = _live_prob(
+        live_dir, tables, "A", "B", "Ascent", _AS_OF, _EVENT
+    )
+    fixture = _fixture_with_per_map(
+        _minimal_artifact()["fixtures"][0],
+        "8001",
+        _SCHEDULED,
+        "A",
+        "B",
+        probs,
+    )
+    _write_predictions(output_dir, [fixture])
+    caplog.set_level(logging.INFO)
+    assert _forecast_lane(output_dir) == 0
+    log_path = shadow_dir / shadow_era.LOG_FILENAME
+    raw_lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert len(raw_lines) == 1
+    entry = json.loads(raw_lines[0])
+    assert raw_lines[0] == json.dumps(
+        entry, sort_keys=True, ensure_ascii=False
+    )
+    assert entry["log_schema"] == 1
+    assert entry["kind"] == "shadow_l0p1_last2"
+    assert set(entry["arms"]) == {"live", "l0p1_last2"}
+    expected_block = _lane_provenance_expected()
+    prov = _lane_provenance_dict(
+        output_dir, _VERSION, shadow_dir
+    )
+    expected_block.update(
+        {
+            "ordinal_sha256": prov["shadow_ordinal_sha256"],
+            "temperature_sha256": prov[
+                "shadow_temperature_sha256"
+            ],
+            "model_form_sha256": prov[
+                "shadow_model_form_sha256"
+            ],
+            "live_training_set_sha256": prov[
+                "live_training_set_sha256"
+            ],
+        }
+    )
+    assert entry["shadow_model"] == expected_block
+    assert entry["content_hash"] == (
+        shadow_era._shadow_content_hash(entry)
+    )
+    assert len(entry["content_hash"]) == 64
+    assert entry["live_parity"]["mismatched"] == 0
+    assert "T=0.500000" in caplog.text
+    text_before = log_path.read_text(encoding="utf-8")
+    assert _forecast_lane(output_dir) == 0
+    assert log_path.read_text(encoding="utf-8") == text_before
+    prov_path = shadow_dir / shadow_era.PROVENANCE_FILENAME
+    new_prov = json.loads(prov_path.read_text(encoding="utf-8"))
+    new_prov["trained_at"] = "2026-12-27T00:00:00"
+    prov_path.write_text(
+        json.dumps(new_prov, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    assert _forecast_lane(output_dir) == 0
+    text_after = log_path.read_text(encoding="utf-8")
+    assert text_after.startswith(text_before)
+    entries = _log_entries(shadow_dir)
+    assert len(entries) == 2
+    assert entries[1]["shadow_model"]["trained_at"] == (
+        "2026-12-27T00:00:00"
+    )
+
+
+# A stale or absent lane provenance appends nothing and exits 0.
+def test_lane_forecast_stale_or_absent_provenance(
+    tmp_path, caplog
+):
+    output_dir, live_dir, shadow_dir, tables = (
+        _setup_lane_forecast_tree(tmp_path)
+    )
+    probs = _live_prob(
+        live_dir, tables, "A", "B", "Ascent", _AS_OF, _EVENT
+    )
+    fixture = _fixture_with_per_map(
+        _minimal_artifact()["fixtures"][0],
+        "8001",
+        _SCHEDULED,
+        "A",
+        "B",
+        probs,
+    )
+    _write_predictions(output_dir, [fixture])
+    prov_path = shadow_dir / shadow_era.PROVENANCE_FILENAME
+    prov_text = prov_path.read_text(encoding="utf-8")
+    prov_path.unlink()
+    caplog.set_level(logging.WARNING)
+    assert _forecast_lane(output_dir) == 0
+    assert not (shadow_dir / shadow_era.LOG_FILENAME).exists()
+    assert "stale/absent" in caplog.text
+    stale = json.loads(prov_text)
+    stale["arm"] = "era_d00"
+    prov_path.write_text(
+        json.dumps(stale, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    caplog.clear()
+    assert _forecast_lane(output_dir) == 0
+    assert not (shadow_dir / shadow_era.LOG_FILENAME).exists()
+    assert "stale/absent" in caplog.text
+
+
+# The era_d00 default (no --lane) and --lane era_d00 write identical
+# files, summaries and (artifact-dir-normalised) argv on the same tree.
+def test_era_default_and_explicit_lane_identical(
+    tmp_path, monkeypatch
+):
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    train_calls = _stub_train_model_form(monkeypatch)
+    _stub_splits(monkeypatch)
+    monkeypatch.setattr(
+        shadow_era, "_trained_at_now", lambda: "2026-12-26T00:00:00"
+    )
+    shadow_dir = output_dir / shadow_era.SHADOW_DIR_NAME
+    summary_a = tmp_path / "summary_a.txt"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_a))
+    assert shadow_era.main(
+        [
+            "train",
+            "--version",
+            _VERSION,
+            "--output-dir",
+            str(output_dir),
+        ]
+    ) == 0
+    files_a = {
+        path.name: path.read_bytes()
+        for path in sorted(shadow_dir.iterdir())
+    }
+    summary_text_a = summary_a.read_text(encoding="utf-8")
+    for path in list(shadow_dir.iterdir()):
+        path.unlink()
+    summary_b = tmp_path / "summary_b.txt"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_b))
+    assert shadow_era.main(
+        [
+            "train",
+            "--lane",
+            "era_d00",
+            "--version",
+            _VERSION,
+            "--output-dir",
+            str(output_dir),
+        ]
+    ) == 0
+    files_b = {
+        path.name: path.read_bytes()
+        for path in sorted(shadow_dir.iterdir())
+    }
+    assert files_a == files_b
+    assert summary_a.read_text(encoding="utf-8") == summary_text_a
+    assert summary_b.read_text(encoding="utf-8") == summary_text_a
+
+    def normalized(argv):
+        """Replace the random --artifact-dir value with a placeholder.
+
+        Args:
+            argv: One recorded train_model_form argv list.
+
+        Returns:
+            The argv list with the --artifact-dir value replaced.
+
+        Raises:
+            Nothing.
+        """
+        out = list(argv)
+        idx = out.index("--artifact-dir") + 1
+        out[idx] = "<tmp>"
+        return out
+
+    assert normalized(train_calls[0]) == normalized(train_calls[1])
+
+
+# PREREGISTERED_READ_L0P1_LAST2 pins every D7 value.
+def test_preregistered_read_l0p1_last2_values():
+    assert shadow_era.PREREGISTERED_READ_L0P1_LAST2 == {
+        "written": "2026-12-26",
+        "status": "descriptive",
+        "confirmation_claim": False,
+        "arms": ("live", "l0p1_last2", "era_d00"),
+        "window": {
+            "event_contains": "Kickoff",
+            "scheduled_year": 2027,
+        },
+        "forecast_rule": (
+            "last entry per log with as_of < scheduled_at"
+        ),
+        "primary": {
+            "delta": "mean(l0p1_last2) - mean(live)",
+            "metric": "map_log_loss",
+        },
+        "secondary": (
+            "mean(l0p1_last2) - mean(era_d00)",
+            "map_rps",
+            "calibration_slope",
+            "sharpness",
+            "temperature_trajectory",
+        ),
+        "bootstrap": {
+            "paired": True,
+            "unit": "match",
+            "draws": 10000,
+            "seed": 2048,
+            "interval": "percentile",
+            "confidence_level": 95.0,
+        },
+        "feeds": (
+            "M56b PC-2 secondary line (c* vs live as served) only; "
+            "the frozen task-164 record stays the primary endpoint"
+        ),
+        "read_after": "every Kickoff 2027 match is played",
+    }
+
+
+# --lane bogus exits 2 on both subcommands.
+def test_lane_unknown_choice_exits_2():
+    for subcommand in ("train", "forecast"):
+        with pytest.raises(SystemExit) as excinfo:
+            shadow_era.parse_args(
+                [subcommand, "--lane", "bogus"]
+            )
+        assert excinfo.value.code == 2
+
+
+# The stale-temp sweep of one lane never removes the other lane's
+# prefix (direct call and through a lane train).
+def test_lane_stale_temp_sweep_scoped_to_prefix(
+    tmp_path, monkeypatch
+):
+    parent = tmp_path / "p"
+    parent.mkdir()
+    era_dir = parent / "shadow_era_d00_train.aaa"
+    lane_dir = parent / "shadow_l0p1_last2_train.bbb"
+    era_dir.mkdir()
+    lane_dir.mkdir()
+    removed = shadow_era._remove_stale_train_dirs(
+        parent, "shadow_l0p1_last2_train.", _LANE
+    )
+    assert removed == 1
+    assert not lane_dir.exists()
+    assert era_dir.exists()
+    lane_dir.mkdir()
+    removed = shadow_era._remove_stale_train_dirs(parent)
+    assert removed == 1
+    assert not era_dir.exists()
+    assert lane_dir.exists()
+
+    tables = _league()
+    output_dir = tmp_path / "data"
+    _write_live_version(output_dir, tables)
+    _stub_lane_train_model_form(monkeypatch)
+    _stub_splits(monkeypatch)
+    era_stale = output_dir / "shadow_era_d00_train.keep"
+    lane_stale = output_dir / "shadow_l0p1_last2_train.drop"
+    era_stale.mkdir()
+    lane_stale.mkdir()
+    assert _train_lane(output_dir) == 0
+    assert era_stale.exists()
+    assert not lane_stale.exists()
