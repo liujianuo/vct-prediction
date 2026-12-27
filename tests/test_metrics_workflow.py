@@ -342,8 +342,13 @@ def test_job_split_find_and_summarize():
     find_job = text[find_start:sum_start]
     summarize_job = text[sum_start:]
     assert "concurrency:" not in find_job
+    assert "continue-on-error: true" in find_job
     assert "outputs:" in find_job
     assert "present: ${{ steps.find.outputs.present }}" in find_job
+    assert "id: report-find-failure" in find_job
+    assert "if: failure()" in find_job
+    assert "::warning::world-eval-inputs artifact check failed" in find_job
+    assert "GITHUB_STEP_SUMMARY" in find_job
     assert "needs: find" in summarize_job
     assert "if: needs.find.outputs.present == 'true'" in summarize_job
     assert "concurrency:" in summarize_job
@@ -357,6 +362,7 @@ def test_step_id_order_and_gating():
     text = _load()
     ids = [
         "find",
+        "report-find-failure",
         "checkout",
         "setup-python",
         "deps",
@@ -391,7 +397,8 @@ def test_step_id_order_and_gating():
         block = _step_block_by_id(text, step_id)
         assert "needs.find.outputs.present == 'true'" in block
         assert "steps.stage.outputs.proceed == 'true'" in block
-    assert "if: failure()" in _step_block_by_id(text, "report-failure")
+    for step_id in ("report-find-failure", "report-failure"):
+        assert "if: failure()" in _step_block_by_id(text, step_id)
 
 
 # find queries the artifact API and download takes the artifact by run id.

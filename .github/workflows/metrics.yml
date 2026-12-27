@@ -10,9 +10,9 @@
 # present does the `summarize` job run, holding the metrics-summary
 # concurrency group so non-promoted runs never cancel a pending
 # promoted one. This workflow is separate from Refresh: it never delays
-# or blocks the live refresh, and is WARNING-only (a failure surfaces
-# as a ::warning:: and a step-summary line, never a red status that
-# looks like a live failure). It commits only
+# or blocks the live refresh, and is WARNING-only (a failure in either
+# job surfaces as a ::warning:: and a step-summary line, never a red
+# status that looks like a live failure). It commits only
 # data/world/metrics_summary.json; the next bot refresh embeds it.
 name: Metrics summary
 
@@ -30,6 +30,7 @@ jobs:
   find:
     if: "github.event.workflow_run.head_branch == 'master' && !startsWith(github.event.workflow_run.display_title, 'Refresh: cadence')"
     runs-on: ubuntu-latest
+    continue-on-error: true
     outputs:
       present: ${{ steps.find.outputs.present }}
     steps:
@@ -48,6 +49,13 @@ jobs:
             echo "no promoted retrain in run $SOURCE_RUN_ID; nothing to do" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "present=$present" >> "$GITHUB_OUTPUT"
+
+      - name: Report find failure as a warning
+        id: report-find-failure
+        if: failure()
+        run: |
+          echo "::warning::world-eval-inputs artifact check failed; the live refresh is unaffected (re-run this workflow within 7 days if the source run was a promoted retrain)"
+          echo "world-eval-inputs artifact check failed; the live refresh is unaffected (re-run this workflow within 7 days if the source run was a promoted retrain)" >> "$GITHUB_STEP_SUMMARY"
 
   summarize:
     needs: find
