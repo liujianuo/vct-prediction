@@ -2,7 +2,7 @@
 #
 # scripts/pipeline.sh — sequence the prediction pipeline end to end.
 #
-# Four entry points:
+# Five entry points:
 #   refresh  the scheduled chain that runs against already-fitted
 #            artifacts: discover_events, scrape, reparse_cache,
 #            materialize, resolve_identities, labels, scrape_fixtures,
@@ -72,6 +72,15 @@
 #            refits the two comparison-only trainers, then runs every
 #            evaluation/diagnostic driver and summarize_metrics last
 #            (19 steps). It never touches the provenance stamp.
+#   metrics  the prior-aware metrics-summary chain (P21a / task 167):
+#            evaluate four_way_baseline, evaluate
+#            ordinal_logit_temperature, evaluate_conditional_logit_ban,
+#            evaluate_conditional_logit_pick, evaluate_series, then
+#            summarize_metrics (6 steps). With --all-region the ban and
+#            pick drivers also receive --multi-region. The drivers use
+#            their prior-aware defaults (`--no-cold-start-prior` opts
+#            out); never touches models, provenance, predictions or the
+#            forecast log.
 #
 # By default the refresh/retrain/daily chains use the committed event
 # registry: discover_events runs first (no --version/--output-dir),
@@ -94,7 +103,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/pipeline.sh <refresh|retrain|daily|report> \
+Usage: scripts/pipeline.sh <refresh|retrain|daily|report|metrics> \
                         [--version V] [--output-dir D] [--force-promote] \
                         [--all-region [--site-version S]] [--incremental]
 
@@ -116,9 +125,11 @@ Sequence the existing python -m drivers.* CLIs end to end.
            promotion records it, restores the old models and runs the
            refresh tail (retrained=rejected; --force-promote overrides
            a metric-only rejection)
-  --all-region     daily or refresh: run the world chain (discover,
-                   scoped scrape/reparse, materialize, identities,
-                   labels, drift check). daily without --site-version is
+  --all-region     daily, refresh or metrics: run the world chain
+                   (discover, scoped scrape/reparse, materialize,
+                   identities, labels, drift check) or, for metrics,
+                   pass --multi-region to the ban/pick evaluators.
+                   daily without --site-version is
                    the P37 shadow chain (16 steps, no refresh tail;
                    8/14 when up to date/rejected). daily with
                    --site-version S appends the live tail (22/14/20
@@ -131,12 +142,19 @@ Sequence the existing python -m drivers.* CLIs end to end.
   report   re-train the two comparison-only models, run every
            evaluation/diagnostic driver, then summarize_metrics
            (19 steps); run after retrain
+  metrics  evaluate four_way_baseline and ordinal_logit_temperature,
+           evaluate_conditional_logit_ban and
+           evaluate_conditional_logit_pick (with --multi-region under
+           --all-region), evaluate_series, then summarize_metrics
+           (6 steps); scores the live model with its prior-aware
+           defaults and never touches models, provenance, predictions
+           or the forecast log
 
 Options:
   --version V      dataset version subdirectory (default: v1)
   --site-version S site directory (predictions.json, forecast_log,
                    results_archive); requires --all-region with daily
-                   or refresh
+                   or refresh (not valid with metrics)
   --output-dir D   parent of the version subdirectory (default: data);
                    a relative path resolves against the repo root, not
                    the caller's working directory
@@ -204,7 +222,7 @@ case "$1" in
     usage
     exit 0
     ;;
-  refresh|retrain|daily|report)
+  refresh|retrain|daily|report|metrics)
     SUBCOMMAND="$1"
     shift
     ;;
@@ -323,14 +341,20 @@ if [[ "$FORCE_PROMOTE" == "yes" && "$SUBCOMMAND" != "daily" ]]; then
   usage >&2
   exit 64
 fi
-if [[ "$CONFIG_EVENTS" == "yes" && "$SUBCOMMAND" == "report" ]]; then
+if [[ "$CONFIG_EVENTS" == "yes" && ( "$SUBCOMMAND" == "report" \
+    || "$SUBCOMMAND" == "metrics" ) ]]; then
   printf 'pipeline: --config-events is only valid with refresh, retrain or daily\n' >&2
   usage >&2
   exit 64
 fi
+if [[ "$SUBCOMMAND" == "metrics" && -n "$SITE_VERSION" ]]; then
+  printf 'pipeline: --site-version is only valid with daily or refresh\n' >&2
+  usage >&2
+  exit 64
+fi
 if [[ "$ALL_REGION" == "yes" && "$SUBCOMMAND" != "daily" \
-    && "$SUBCOMMAND" != "refresh" ]]; then
-  printf 'pipeline: --all-region is only valid with daily or refresh\n' >&2
+    && "$SUBCOMMAND" != "refresh" && "$SUBCOMMAND" != "metrics" ]]; then
+  printf 'pipeline: --all-region is only valid with daily, refresh or metrics\n' >&2
   usage >&2
   exit 64
 fi
@@ -1100,6 +1124,28 @@ report_steps=(
   summarize_metrics
 )
 
+if [[ "$SUBCOMMAND" == "metrics" ]]; then
+  if [[ "$ALL_REGION" == "yes" ]]; then
+    metrics_steps=(
+      "evaluate --model four_way_baseline"
+      "evaluate --model ordinal_logit_temperature"
+      "evaluate_conditional_logit_ban --multi-region"
+      "evaluate_conditional_logit_pick --multi-region"
+      evaluate_series
+      summarize_metrics
+    )
+  else
+    metrics_steps=(
+      "evaluate --model four_way_baseline"
+      "evaluate --model ordinal_logit_temperature"
+      evaluate_conditional_logit_ban
+      evaluate_conditional_logit_pick
+      evaluate_series
+      summarize_metrics
+    )
+  fi
+fi
+
 if [[ "$SUBCOMMAND" == "refresh" ]]; then
   if [[ "$ALL_REGION" == "yes" ]]; then
     run_refresh_all_region
@@ -1114,6 +1160,8 @@ elif [[ "$SUBCOMMAND" == "daily" ]]; then
   else
     run_daily
   fi
+elif [[ "$SUBCOMMAND" == "metrics" ]]; then
+  run_chain "metrics" "${metrics_steps[@]}"
 else
   run_chain "report" "${report_steps[@]}"
 fi

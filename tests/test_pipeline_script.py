@@ -2481,3 +2481,141 @@ def test_lane_shadow_never_runs_on_v1_or_report_chains(tmp_path):
         )
         assert proc.returncode == 0, (args, proc.stderr)
         assert not _shadow_calls(log), args
+
+
+def _metrics_expected(version, output_dir, all_region):
+    """Build the expected 6 metrics argv lists in D5 order.
+
+    Args:
+        version: The ``--version`` value.
+        output_dir: The ``--output-dir`` value.
+        all_region: Whether ban/pick receive ``--multi-region``.
+
+    Returns:
+        A list of 6 lists, each ``[drivers.<module>, ...args, --version
+        <version>, --output-dir <output_dir>]``.
+
+    Raises:
+        Nothing.
+    """
+    entries = [
+        ["evaluate", "--model", "four_way_baseline"],
+        ["evaluate", "--model", "ordinal_logit_temperature"],
+        ["evaluate_conditional_logit_ban"]
+        + (["--multi-region"] if all_region else []),
+        ["evaluate_conditional_logit_pick"]
+        + (["--multi-region"] if all_region else []),
+        ["evaluate_series"],
+        ["summarize_metrics"],
+    ]
+    expected = []
+    for parts in entries:
+        expected.append(
+            [
+                "drivers." + parts[0],
+                *parts[1:],
+                "--version",
+                version,
+                "--output-dir",
+                output_dir,
+            ]
+        )
+    return expected
+
+
+# metrics runs the six steps in order with custom version/output-dir.
+def test_metrics_argv_exact(tmp_path):
+    out = tmp_path / "out"
+    proc, log = _run(
+        ["metrics", "--version", "v9", "--output-dir", str(out)], tmp_path
+    )
+    assert proc.returncode == 0
+    assert [_driver_argv(line) for line in log] == _metrics_expected(
+        "v9", str(out), all_region=False
+    )
+    assert "metrics ok (6 steps)" in proc.stderr
+
+
+# metrics --all-region adds --multi-region to the ban and pick steps.
+def test_metrics_all_region_argv_exact(tmp_path):
+    out = tmp_path / "out"
+    proc, log = _run(
+        [
+            "metrics",
+            "--all-region",
+            "--version",
+            "v9",
+            "--output-dir",
+            str(out),
+        ],
+        tmp_path,
+    )
+    assert proc.returncode == 0
+    assert [_driver_argv(line) for line in log] == _metrics_expected(
+        "v9", str(out), all_region=True
+    )
+    assert "metrics ok (6 steps)" in proc.stderr
+
+
+# metrics stops at the first failing step and propagates its exit code.
+@pytest.mark.parametrize(
+    ("fail_module", "fail_match", "code", "expected_count"),
+    [
+        (None, "--model ordinal_logit_temperature", 3, 2),
+        ("evaluate_series", None, 7, 5),
+    ],
+)
+def test_metrics_stops_on_failure(
+    tmp_path, fail_module, fail_match, code, expected_count
+):
+    out = tmp_path / "out"
+    env = {"FAKE_FAIL_CODE": str(code)}
+    if fail_module is not None:
+        env["FAKE_FAIL_MODULE"] = fail_module
+    if fail_match is not None:
+        env["FAKE_FAIL_MATCH"] = fail_match
+    proc, log = _run(
+        ["metrics", "--version", "v9", "--output-dir", str(out)],
+        tmp_path,
+        **env,
+    )
+    assert proc.returncode == code
+    assert len(log) == expected_count
+    assert "metrics ok" not in proc.stderr
+
+
+# metrics rejects flags that belong to other chains (exit 64, no driver).
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["metrics", "--site-version", "v1"],
+        ["metrics", "--all-region", "--site-version", "v1"],
+        ["metrics", "--force-promote"],
+        ["metrics", "--config-events"],
+        ["metrics", "--incremental"],
+        ["metrics", "--all-region", "--incremental"],
+    ],
+)
+def test_metrics_usage_errors_exit_64(args, tmp_path):
+    proc, log = _run(args, tmp_path)
+    assert proc.returncode == 64
+    assert log == []
+
+
+# retrain and report still reject --all-region after metrics accepts it.
+@pytest.mark.parametrize(
+    "args",
+    [["retrain", "--all-region"], ["report", "--all-region"]],
+)
+def test_non_metrics_all_region_still_exit_64(args, tmp_path):
+    proc, log = _run(args, tmp_path)
+    assert proc.returncode == 64
+    assert log == []
+
+
+# --help lists the metrics subcommand.
+def test_help_lists_metrics(tmp_path):
+    proc, log = _run(["--help"], tmp_path)
+    assert proc.returncode == 0
+    assert "metrics" in proc.stdout
+    assert log == []
