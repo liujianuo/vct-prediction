@@ -19833,7 +19833,7 @@
       "veto_impact": "low"
     }
   ],
-  "generated_at": "2026-12-26T07:45:39",
+  "generated_at": "2026-12-27T01:54:17",
   "home": {
     "match_ids": [
       "800951",
@@ -19851,8 +19851,8 @@
     ],
     "mode": "next",
     "window_days": 7,
-    "window_end": "2027-01-02T07:45:39",
-    "window_start": "2026-12-26T07:45:39"
+    "window_end": "2027-01-03T01:54:17",
+    "window_start": "2026-12-27T01:54:17"
   },
   "intervals_present": true,
   "knobs": {
