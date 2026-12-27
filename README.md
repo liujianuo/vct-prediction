@@ -1618,7 +1618,7 @@ matches). The 2026 season holdout (§10.4), the cold-start evaluations
 (§10.7) and the prospective shadow comparison (§10.8) use the protocols
 stated in each subsection. Throughout, Δ is candidate minus BASE (negative
 is better). None of the families changed the served model by itself.
-Reproduction commands are in §14.3a-§14.3k.
+Reproduction commands are in §14.3a-§14.3m.
 
 ### 10.1 The multi-year corpus
 
@@ -1859,6 +1859,7 @@ on 2026-12-24, before any 2027 data existed (constants in
 | Cold-side imputation (10.7) | propagate the prior? | R1-R5 | adopt | pooled cold −0.006993 ± 0.002485 | live |
 | L2 strength (11.4) | different λ? | one-SE + calibration | BASE | λ 10 −0.000194 ± 0.000278 | unchanged |
 | Training corpus (11.4) | multi-year training? | B1-B4 | BASE | MA−W +0.001730 ± 0.005555 | unchanged |
+| Calibration procedure (11.8) | less-flattening temperature? | one-SE + strict gates | BASE | `l0p1_last2` −0.002677 ± 0.001940 | unchanged; descriptive shadow |
 
 The programme's main empirical finding is negative: given the live form,
 none of the multi-season signals tested moves the cross-validated loss by
@@ -1874,7 +1875,9 @@ predicted probabilities are compressed toward 50%. The question is whether
 that compression is miscalibration (the model is *too flat*, and outcomes
 are more predictable than it says) or honest uncertainty given the data.
 The main study is the pre-registered model-scale study (M56, task 162);
-two earlier corrections bear on the same question.
+two earlier corrections bear on the same question, and a pre-registered
+follow-up on the temperature procedure (M56b, task 164; §11.8) tests the
+mechanism that the main study left open.
 
 ### 11.1 Definition and observation
 
@@ -2042,7 +2045,7 @@ family exists.
   excluded** for the live world-only model.
 - **Follow-up trigger.** The pre-registered follow-up (a fix to the out-of-fold
   temperature procedure if `too_flat` is established) **fired on CV**; it did
-  not fire on the live-like analogue.
+  not fire on the live-like analogue. The follow-up is §11.8.
 
 ### 11.5 Post hoc evidence on H-T
 
@@ -2084,7 +2087,8 @@ flattens it.
 *Conclusion.* The mechanism behind H-T, an out-of-fold temperature that
 over-flattens, is shown descriptively for the `world_multi` model on CV,
 where the follow-up trigger fired. On this evidence it does not transfer
-to the world-only live model.
+to the world-only live model. §11.8 tests the mechanism with a
+pre-registered family of temperature procedures.
 
 ### 11.6 Interpretation
 
@@ -2125,23 +2129,8 @@ to the world-only live model.
   exclude their own point; this section therefore reports point ECEs
   only.
 
-### 11.8 Next steps
-
-- **Calibration-procedure follow-up (M56b).** Pre-register a small family
-  on the decisive CV: a temperature fitted on the most recent fold or
-  folds only; a joint grid of λ and temperature on/off; and a temperature
-  shrunk toward 1 or corrected for sample size. Use the same one-SE,
-  slope-CI and sharpness gates, disclose the post hoc look of §11.5, and
-  treat transfer to the live corpus as a non-contradiction gate only.
-- **Prospective check.** Read the saved Kickoff 2027 λ table against the
-  first Kickoff results from 2027-01-11 (§14.3k).
-- **Shadow read.** The era_d00 comparison of §10.8.
-- **Prior-aware metrics.** Make the per-map and series evaluation drivers
-  score with the served cold-start priors (§6.12).
-- Any change to the live model remains a separate maintainer decision.
-
-**Provenance and disclosure.** Task 162 launched both lanes on commit
-`9e0242f`. R1
+**Provenance and disclosure (task 162).** Task 162 launched both lanes on
+commit `9e0242f`. R1
 (`data/world_multi/temporal_policy_selection_m56_l2_lambda_2023_2025.json`,
 sha256 `299608da…`) and R2 (`data/world_multi/model_scale_study_m56.json`) are
 local reports. After both lanes had exited, commit `ddbf31f` changed only the
@@ -2153,6 +2142,339 @@ from unchanged checkpoints by the `report` subcommand alone (sha256
 `6386033b…`): only the headline and run metadata changed. The Kickoff 2027 λ
 table is a local task-162 artifact (sha256 `6209f753…`); its summary is in
 §14.3k.
+
+### 11.8 Calibration-procedure follow-up (M56b)
+
+> **Pre-registered, with a post hoc origin (task 164).** The family was
+> designed after the look of §11.5. Its cells, selection and adoption
+> rules, targets, seeds and prospective reads were fixed before any of
+> its six new cells was scored.
+
+*Question.* The follow-up trigger of §11.4 fired on CV, and §11.5 showed
+descriptively that the out-of-fold temperature flattens an ordinal arm
+that is already calibrated at low λ. A plausible mechanism is the
+walk-forward fold models themselves: they train on one sixth to five
+sixths of a window's matches, overfit more than the final model, and so
+inflate the temperature fitted on their out-of-fold rows. The study asks
+whether a temperature procedure that flattens less improves the served
+loss and calibration slope on the decisive CV, and whether the
+improvement survives on the live corpus and on the Kickoff 2027 slate.
+
+*Family.* A cell is a pair (λ, procedure), with λ ∈ {1.0, 0.3, 0.1} (the
+forms `m48_sep_wide`, `m48c_lam03` and `m56_l2_0p1`) and four
+temperature procedures. Cell names encode both, so `l0p1_last2` is
+λ = 0.1 with `oof_last2`.
+
+| Procedure | Definition |
+|---|---|
+| `oof_all` | the live procedure: one T fitted on all out-of-fold rows (BASE at λ = 1) |
+| `off` | T = 1 exactly; the served probabilities are the ordinal arm |
+| `oof_last2` | T fitted only on the out-of-fold rows of the last two walk-forward folds, whose fold models saw the most data (4/6 and 5/6 of the window's matches when there are five folds) |
+| `oof_shrunk` | the MAP estimate of log T over all out-of-fold rows under a normal prior centred on T = 1 with SD σ = 0.5 (the M48c cross-temperature machinery with base temperature 1) |
+
+Every procedure searches the same grid, T ∈ [0.05, 20], and none changes
+a fit: each cell's coefficients and ordinal probabilities equal those of
+its λ in the task-162 L2 run (§11.3) bit for bit. Two folds are used
+rather than one because a single fold of about 175 maps gives a very
+noisy temperature (see the prototype below). σ = 0.5 is the middle
+finite value of the project's cross-temperature prior ladder (0.25, 0.5,
+1.0) and puts about 95% of the prior mass on T ∈ [0.37, 2.72].
+
+The 12 cells form two blocks around BASE (`l1p0_oofall`). Five cells,
+`l1p0_off`, `l0p3_off`, `l0p1_off`, `l0p3_oofall` and `l0p1_oofall`, had
+been seen in the task-162 review (§11.3, §11.5), and each already failed
+at least one gate on that evidence. They are scored with every gate but
+are **ineligible** for selection. The six new cells, `l1p0_last2`,
+`l0p3_last2`, `l0p1_last2`, `l1p0_shrunk`, `l0p3_shrunk` and
+`l0p1_shrunk`, form the selectable block.
+
+*Rule.* Selection applies the one-SE rule of §4.6 to the selectable
+block only: `c_raw` is the selectable cell with the lowest served CV
+loss, and `c*` = `c_raw` iff −Δ > SE, otherwise BASE. Adoption then
+requires the following gates, checked in order:
+
+| Gate | Rule |
+|---|---|
+| A1 | `c*` ≠ BASE (one-SE met) |
+| A1s | strict: the paired 95% CI high of Δ(`c*`) is below 0 |
+| A2 | the CV served calibration-slope CI of `c*` contains 1 |
+| A3 | the CV served sharpness of `c*` exceeds BASE's (0.03929) |
+| A4a | `t25_late` W (2025 analogue, 168 maps): served LL(`c*`) − LL(BASE) ≤ 0 on the point estimate |
+| A4b | `t26_live` W (the exact live path, 197 maps): the same, ≤ 0 |
+| A5 | the Kickoff 2027 common-sense table for `c*` raises no flag |
+
+All gates passing gives `candidate_for_prospective_check`, which is not
+an adoption. A1-A3 passing with A4a or A4b failing gives
+`world_multi_only`; A1-A4 passing with A5 failing gives
+`fails_common_sense`; anything else gives BASE. The plain one-SE
+verdict, the same chain without A1s, is reported as screening only.
+
+*Post hoc origin and disclosure.* The selectable cells are new
+computations, but the idea behind them came from the post hoc look of
+§11.5, so their CV results carry a winner's-curse caveat. Gate A1s, a
+stricter bar than one-SE, is the protection against it. The
+multiplicity is six selectable cells, five ineligible observed cells
+and four targets. Before σ and the fold count were fixed, the live
+`world` train split was refitted at each λ to compute temperatures
+only, from its 897 out-of-fold rows; no test-split, CV or loss value was
+computed, and the all-rows T reproduced the live temperature exactly:
+
+| λ (form) | Σ\|β\| | T, all rows | Per-fold T (folds 1-5) | T, last two folds | T, shrunk σ = 0.5 | T, shrunk σ = 0.25 / 1.0 |
+|---|---|---|---|---|---|---|
+| 1.0 (`m48_sep_wide`) | 0.249 | 0.66375 | 0.49, 0.79, 1.27, 0.31, 1.43 | 0.50332 | 0.73712 | 0.865 / 0.684 |
+| 0.3 (`m48c_lam03`) | 0.404 | 1.45422 | 1.55, 6.19, 2.46, 0.49, 2.52 | 0.81812 | 1.30343 | 1.168 / 1.405 |
+| 0.1 (`m56_l2_0p1`) | 0.593 | 2.88923 | 4.35, 20.0 (grid bound), 4.15, 0.65, 4.06 | 1.11774 | 1.97388 | 1.530 / 2.435 |
+
+Single folds are very noisy: at λ = 1 the last fold alone gives T 1.43
+and the last two together 0.50, which is why no last-one-fold procedure
+was registered. Shrinkage flattens the live model at λ = 1 (0.664 to
+0.737) and sharpens it at low λ. σ = 0.5 was fixed on the a priori
+grounds above; the other two σ columns are shown for transparency.
+
+*Results on the decisive CV* (served arm; V = 2,376 maps / 932 matches;
+paired match-cluster bootstrap, 10 000 draws, seed 2026; Δ = cell minus
+BASE):
+
+| Block | Cell | LL | Δ ± SE [95% CI] | Slope b [95% CI] | Sharpness |
+|---|---|---|---|---|---|
+| BASE | `l1p0_oofall` | 1.023576 | 0 | 1.649 [1.230, 2.072] | 0.03929 |
+| selectable | **`l0p1_last2`** | **1.020899** | **−0.002677 ± 0.001940 [−0.006501, +0.001103]** | **1.013 [0.773, 1.266]** | **0.06498** |
+| selectable | `l0p3_last2` | 1.021138 | −0.002438 ± 0.001761 [−0.005898, +0.001006] | 1.024 [0.783, 1.277] | 0.06441 |
+| selectable | `l1p0_last2` | 1.021578 | −0.001998 ± 0.001640 [−0.005212, +0.001216] | 1.036 [0.791, 1.293] | 0.06296 |
+| selectable | `l1p0_shrunk` | 1.023573 | −0.000003 ± 0.000076 [−0.000153, +0.000146] | 1.679 [1.255, 2.107] | 0.03903 |
+| selectable | `l0p3_shrunk` | 1.023754 | +0.000177 ± 0.000295 [−0.000401, +0.000757] | 1.749 [1.310, 2.198] | 0.03729 |
+| selectable | `l0p1_shrunk` | 1.024413 | +0.000837 ± 0.000621 [−0.000380, +0.002055] | 1.843 [1.376, 2.330] | 0.03460 |
+| observed, ineligible | `l0p1_off` | 1.020099 | −0.003477 ± 0.001960 [−0.007344, +0.000340] | 1.021 [0.788, 1.269] | 0.06811 |
+| observed, ineligible | `l0p3_off` | 1.020938 | −0.002639 ± 0.001083 [−0.004797, −0.000551] | 1.287 [0.988, 1.599] | 0.05420 |
+| observed, ineligible | `l1p0_off` | 1.024120 | +0.000543 ± 0.000637 [−0.000721, +0.001777] | 1.911 [1.451, 2.385] | 0.03567 |
+| observed, ineligible | `l0p3_oofall` | 1.024348 | +0.000772 ± 0.000359 [+0.000067, +0.001476] | 1.799 [1.339, 2.274] | 0.03514 |
+| observed, ineligible | `l0p1_oofall` | 1.025457 | +0.001880 ± 0.000719 [+0.000474, +0.003292] | 1.935 [1.423, 2.470] | 0.03137 |
+
+- **The CV supports H-T.** Every `oof_last2` cell meets the one-SE rule,
+  moves the served slope from 1.649 to between 1.013 and 1.036 (each CI
+  contains 1) and raises sharpness from 0.039 to about 0.065. The lowest
+  loss, `l0p1_last2`, is `c_raw` and therefore `c*`. No selectable
+  cell's CI excludes zero.
+- **Shrinkage toward 1 does not help.** The prior is too weak at these
+  sample sizes: the `oof_shrunk` slopes stay between 1.679 and 1.843,
+  and no shrunk cell has a one-SE gain.
+- **Observed block.** `l0p3_off` is the only cell in the study whose CI
+  excludes zero; it is ineligible and also fails A4a.
+
+The per-window temperatures of the selectable cells (56 windows; no
+window at either grid bound) show how much less the latest folds
+flatten: at the median, the last-two-fold T is 34-54% below the
+all-rows T of the same λ.
+
+| Cell | Median T | Range | Median T / median `oof_all` T |
+|---|---|---|---|
+| `l1p0_last2` | 0.490 | 0.382-1.118 | 0.66 |
+| `l0p3_last2` | 0.758 | 0.624-1.648 | 0.57 |
+| `l0p1_last2` | 0.959 | 0.829-2.058 | 0.46 |
+| `l1p0_shrunk` | 0.972 | 0.600-1.576 | 1.00 |
+| `l0p3_shrunk` | 1.597 | 0.914-2.915 | 0.90 |
+| `l0p1_shrunk` | 2.300 | 1.179-4.437 | 0.83 |
+
+*Gates and verdict* for `c*` = `l0p1_last2`:
+
+| Gate | Result | Evidence |
+|---|---|---|
+| A1 | pass | −Δ 0.002677 > SE 0.001940 |
+| A1s | **fail** | CI high +0.001103 ≥ 0 |
+| A2 | pass | slope 1.013 [0.773, 1.266] |
+| A3 | pass | sharpness 0.06498 > 0.03929 |
+| A4a | fail | `t25_late` Δ +0.000094 ± 0.002438 [−0.004721, +0.004836] |
+| A4b | pass | `t26_live` Δ −0.001064 ± 0.002191 [−0.005370, +0.003218] |
+| A5 | pass | all 12 cells evaluable, no flag |
+
+- **Verdict: BASE**, first failed gate **A1s**. The live model is
+  unchanged.
+- **Plain one-SE verdict (screening only): `world_multi_only`**, first
+  failed gate A4a, which fails by 0.000094 on the point estimate.
+- **Observed block** (ineligible; the same chain applied as if each
+  cell were `c*`):
+
+  | Cell | Failed gates | Verdict |
+  |---|---|---|
+  | `l1p0_off` | A1, A1s, A2, A3, A4b | BASE |
+  | `l0p3_oofall` | A1, A1s, A2, A3, A4b | BASE |
+  | `l0p1_oofall` | A1, A1s, A2, A3, A4b | BASE |
+  | `l0p3_off` | A4a | `world_multi_only` |
+  | `l0p1_off` | A1s, A4a | BASE |
+
+  Every gate that the task-162 evidence already failed fails again.
+  The extra A1s and A4b failures of three cells are structural: A1s
+  fails wherever A1 fails with a positive Δ, and A4b was not among the
+  gates of the earlier evidence.
+
+*Transfer to the world corpus* (W arm on the targets of §11.2; seed 2026
+plus offsets 0, 3, 1 and 4 in table order; Δ = cell minus W BASE; the
+three `oof_last2` cells):
+
+| Target (role) | Maps / matches | BASE LL | `l0p1_last2` Δ ± SE [95% CI] | `l0p3_last2` Δ ± SE [95% CI] | `l1p0_last2` Δ ± SE [95% CI] |
+|---|---|---|---|---|---|
+| `t25_late` (A4a; 2025 analogue) | 168 / 62 | 1.077630 | +0.000094 ± 0.002438 [−0.004721, +0.004836] | +0.001542 ± 0.001942 [−0.001914, +0.005698] | +0.004392 ± 0.004080 [−0.003222, +0.012772] |
+| `t26_live` (A4b; live path) | 197 / 75 | 0.924784 | −0.001064 ± 0.002191 [−0.005370, +0.003218] | −0.001954 ± 0.002079 [−0.006068, +0.002082] | −0.002073 ± 0.002345 [−0.006714, +0.002479] |
+| `t25_kickoff` (descriptive opener) | 235 / 88 | 1.026150 | +0.003092 ± 0.002912 [−0.002655, +0.008759] | +0.005566 ± 0.003537 [−0.001271, +0.012593] | +0.007763 ± 0.004543 [−0.000917, +0.016890] |
+| `t26_kickoff` (descriptive; closest Kickoff analogue) | 320 / 120 | 1.030856 | **+0.007848 ± 0.003364 [+0.001400, +0.014585]** | +0.004577 ± 0.002104 [+0.000514, +0.008762] | +0.001156 ± 0.000933 [−0.000656, +0.002999] |
+
+On the two late-season targets the candidate cannot be distinguished
+from BASE: A4a fails by a negligible point margin, and A4b passes with
+an interval that crosses zero. With SEs of about 0.002-0.003 against
+effects of about 0.001-0.003, both are non-contradiction gates, not
+evidence of improvement. The season openers point the other way. On
+both, every `oof_last2` cell is worse than BASE, and on `t26_kickoff`,
+the closest analogue of a Kickoff in the data, `c*` is **significantly
+worse than BASE**: +0.007848 ± 0.003364, 95% CI [+0.001400, +0.014585].
+`l0p3_last2` is also significantly worse there. On that target the
+last-two-fold temperature of `c*` (2.2207) is higher than the all-rows
+temperature at the same λ (2.0138), and `c*` is flatter than BASE (Δ
+sharpness −0.01625, 95% CI [−0.01997, −0.01273]); BASE's own slope
+there is 1.241 [0.240, 2.290].
+
+*Kickoff 2027 frozen record.* All 12 cells were exported on the 12
+listed Kickoff 2027 fixtures from replicas of the live model built at
+the launch commit, as of 2026-12-25T16:41:50. The BASE replica
+reproduced the committed live series probabilities on all 12 fixtures
+(maximum |Δ| 2.22e-16). A cell whose procedure is not `oof_all` differs
+from its λ replica only in the temperature. The serving feature vectors
+were captured for every pool map (12 fixtures × 7 maps, 84 vectors), and
+the per-map probabilities recomputed from each cell's frozen model files
+match its exported ones exactly (maximum |Δ| 0.0). The record holds
+every cell's series P(A), per-pool-map four-way probabilities, flags
+and frozen model sha256s, together with the captured vectors. It was
+written at 2026-12-26T22:25:02Z, before the first fixture
+(2027-01-11T05:00Z).
+
+The common-sense flags follow tasks 158 and 160: **F1**, a side with at
+most one established player (at least 20 tier-1 maps in 2026) is
+favoured above 55% over a side with at least three; **F2**, a
+cold-v-cold fixture has P(A) above 0.75 or below 0.25; **F3**, any
+standardised feature has |z| > 4 on a pool map. **No flag fires for any
+of the 12 cells**; the largest |z| is 2.51. MIBR's pre-debut roster
+entry is empty, so its latest 2026 lineup is used for F1.
+
+| Cell | T | Slate min / max / mean \|P − 0.5\| | LEVIATÁN v MIBR | Favourite flips vs live |
+|---|---|---|---|---|
+| `l1p0_oofall` (BASE, live) | 0.6638 | 0.0057 / 0.0861 / 0.0390 | 0.5720 | none |
+| **`l0p1_last2` (`c*`)** | 1.1177 | 0.0004 / 0.1236 / 0.0400 | 0.5720 | 800951, 801908 |
+| `l0p3_last2` | 0.8181 | 0.0011 / 0.0979 / 0.0443 | 0.5859 | 801908 |
+| `l1p0_last2` | 0.5033 | 0.0021 / 0.1076 / 0.0486 | 0.5997 | none |
+| `l1p0_shrunk` | 0.7371 | 0.0068 / 0.0793 / 0.0360 | 0.5632 | none |
+| `l0p3_shrunk` | 1.3034 | 0.0057 / 0.0682 / 0.0310 | 0.5478 | none |
+| `l0p1_shrunk` | 1.9739 | 0.0030 / 0.0782 / 0.0260 | 0.5335 | none |
+
+No cell puts any fixture above 0.75 or below 0.25. Under `c*` the slate
+is barely sharper than live (mean |P − 0.5| 0.0400 against 0.0390), and
+its two favourite flips are fixtures it places within 0.003 of 0.5. The
+record is a local task-164 artifact (table sha256 `96a689e2…`; captured
+vectors sha256 `9fb5aeb1…`).
+
+*Prospective checks* (pre-registered with the study; they use only the
+frozen record, applied to the same inputs for every cell):
+
+- **PC-1, week-one read (descriptive).** From 2027-01-16, once the last
+  frozen fixture (801942, 2027-01-15T18:00Z) has a result. Population:
+  the played maps of the 12 fixtures, forfeits and unplayed maps
+  excluded. Metrics: paired map four-way log loss from the frozen
+  per-pool-map probabilities, looked up by map name, against frozen
+  BASE, and series binary log loss on the 12 series; 10 000-draw
+  match-cluster bootstrap, seed 2026 + 20. For `c*` a point Δ > 0
+  raises a non-blocking contradiction flag. About 12 matches and 30
+  maps give it no power.
+- **PC-2, Kickoff-end read.** About mid-February 2027, once every
+  Kickoff 2027 match forecast on the site is complete. Population:
+  every played map of every Kickoff 2027 fixture with a live
+  forecast-log entry. For each match, the last live refresh whose as-of
+  precedes `scheduled_at` is replayed in a replica with the same vector
+  capture, and frozen BASE and frozen `c*` are scored on the identical
+  vectors. Primary endpoint: paired map four-way log-loss Δ = `c*` −
+  BASE (both frozen), 10 000-draw match-cluster bootstrap, seed
+  2026 + 21. Secondary: `c*` against live as served, if live was
+  retrained during the Kickoff; the `c*` slope [CI]; sharpness. About
+  120 matches and 300 maps give SE ≈ 0.004-0.005, which is
+  non-contradiction evidence, not proof.
+- **Confirmation rule.** CONFIRMED iff the PC-2 Δ point is ≤ 0 and the
+  `c*` slope CI high is ≥ 1 (not significantly over-sharp); otherwise
+  NOT CONFIRMED. The rule applies only to a
+  `candidate_for_prospective_check` verdict. Under the BASE verdict,
+  PC-2 is descriptive for `c_raw` and the λ = 1 selectable cells
+  (`l1p0_last2`, `l1p0_shrunk`) and carries no confirmation claim. Only
+  CONFIRMED plus an explicit maintainer decision could open a live
+  change, as a separate task with a retrain and the normal promotion
+  gate.
+
+*The `l0p1_last2` shadow (M56c, task 165).* Following the maintainer's
+decision of 2026-12-26, a retrained shadow of `c*` runs beside the
+era_d00 shadow of §10.8 through Kickoff 2027. It is the `m56_l2_0p1`
+form with the last-two-fold temperature, retrained on the live `world`
+corpus with the live feature set and map-scope policy, in lock-step with
+the live model. Both arms are scored on every pool map of every listed
+fixture, and the shadow never reaches the site (operations in §14.3m).
+
+- **A different object from the frozen record.** The shadow is
+  retrained whenever live is, so its forecasts drift away from the
+  frozen `l0p1_last2`. It can feed at most PC-2's secondary "`c*`
+  against live as served" line; the frozen task-164 record stays the
+  primary endpoint. Neither PC-2 nor the shadow is a confirmation.
+- **Pre-registered descriptive read** (written 2026-12-26, before any
+  2027 data; constants in
+  `drivers.shadow_era.PREREGISTERED_READ_L0P1_LAST2`).
+  Window: fixtures whose event name contains "Kickoff" and that are
+  scheduled in 2027, read after every Kickoff 2027 match is played. Each
+  log contributes its last entry with `as_of < scheduled_at`. Primary:
+  Δ = mean map log loss of `l0p1_last2` minus live. Secondary:
+  `l0p1_last2` minus era_d00, map RPS, calibration slope, sharpness and
+  the temperature trajectory. Paired match-cluster bootstrap, 10 000
+  draws, seed 2048, 95% percentile intervals.
+- **Expectation.** Given the `t26_kickoff` result above, a shadow loss
+  against live over the Kickoff would be unsurprising.
+- **Temperature noise.** The shadow's T rests on about 2 × 175 maps per
+  retrain. On the corpus of 2026-12-25 it is 1.1177 (all-rows T at the
+  same λ: 2.8892); across the 56 CV windows the same procedure ranged
+  from 0.83 to 2.06. T is therefore logged with every retrain.
+
+*Summary.* The CV supports H-T for the `world_multi` model: fitting the
+temperature on the two latest folds removes the CV flatness (slope
+1.013) and lowers the loss by 0.002677. That gain does not clear the
+strict bar, does not improve the late-season live-like targets, and is
+reversed on the 2026 season opener, where the candidate is significantly
+worse than BASE. The live model is unchanged, and the candidate is
+followed only descriptively.
+
+**Provenance and disclosure (task 164).** R3 and the R4 arms ran on the
+launch commit `df6c2e8`, which R4 records as its `git_head`. R4 was
+then written by the `report` subcommand with report-side verification
+code at `a80f19b`. The three later commits (`ebfba98`, `7adf23a`,
+`a80f19b`) changed only report-path checks: the BASE handling of the
+R1 cross-check, date-only masks for the descriptive CV subsets, and the
+basis check's treatment of the earlier failing-gate lists as required
+rather than exact. No fit, score, pre-registered constant, grid or rule
+changed after launch, and the selection and gate code is unchanged
+since launch. The reports are local: R3
+(`data/world_multi/temporal_policy_selection_m56b_temperature_procedure_2023_2025.json`,
+sha256 `dd7cffb7…`) and R4
+(`data/world_multi/calibration_procedure_study_m56b.json`, sha256
+`dd0588ab…`). The Kickoff record is the local artifact named above.
+Reproduction is in §14.3l.
+
+### 11.9 Next steps
+
+The calibration-procedure follow-up of §11.8 is complete; what remains
+are prospective reads, none of which computes a 2027 loss before its
+date.
+
+- **PC-1** from 2027-01-16 and **PC-2** after the Kickoff, about
+  mid-February 2027 (§11.8). Both are descriptive under the BASE
+  verdict.
+- **`l0p1_last2` shadow read** after every Kickoff 2027 match is played
+  (§11.8, §14.3m).
+- **Kickoff 2027 λ table.** Read the saved task-162 table against the
+  first Kickoff results from 2027-01-11 (§14.3k).
+- **Shadow read.** The era_d00 comparison of §10.8.
+- **Prior-aware metrics.** Make the per-map and series evaluation drivers
+  score with the served cold-start priors (§6.12).
+- Any change to the live model remains a separate maintainer decision.
 
 ---
 
@@ -2329,6 +2651,10 @@ reported with its numbers in the section cited:
   rerun fell from pass to `fail_inconclusive`.
 - **L2 strength and multi-year training corpus (§11.4).** Both families
   chose BASE.
+- **Calibration procedure (M56b, §11.8).** A temperature fitted on the
+  two latest folds removed the CV flatness but missed the strict bar,
+  and it was significantly worse than BASE on the 2026 Kickoff analogue;
+  the verdict was BASE.
 
 ---
 
@@ -3719,6 +4045,74 @@ all 12 fixtures). No fixture is above 0.75 or below 0.25 at any λ.
 
 The full 12-fixture table is a local task-162 artifact (sha256
 `6209f753…`), saved for the Kickoff 2027 week-one read from 2027-01-11.
+
+### 14.3l Calibration-procedure follow-up (M56b, task 164)
+
+*Purpose.* The temperature-procedure family (R3) and the study report
+(R4) of §11.8: the CV family through the tune driver, then the world
+targets, live-path temperatures, gates and verdict through
+`drivers.evaluate_calibration_procedure`. The decisive BASE is the
+post-fix protocol of §14.3i, and R3's `base.json` equals the post-fix
+`base.json` bit for bit. Results: §11.8.
+
+```bash
+$PY -m drivers.tune_temporal_policy --version world_multi --output-dir data \
+  --families temperature_procedure --eval-start 2024-01-01 --pin-refit-days \
+  --report-path data/world_multi/temporal_policy_selection_m56b_temperature_procedure_2023_2025.json
+
+$PY -m drivers.evaluate_calibration_procedure arms --output-dir data \
+  --report-path data/world_multi/calibration_procedure_study_m56b.json
+
+$PY -m drivers.evaluate_calibration_procedure report --output-dir data \
+  --report-path data/world_multi/calibration_procedure_study_m56b.json \
+  --r1-report data/world_multi/temporal_policy_selection_m56_l2_lambda_2023_2025.json \
+  --r2-report data/world_multi/model_scale_study_m56.json \
+  --r3-report data/world_multi/temporal_policy_selection_m56b_temperature_procedure_2023_2025.json \
+  --kickoff-table "$KICKOFF_TABLE"
+```
+
+`$PY` is the project interpreter (`.venv/bin/python`). The
+`temperature_procedure` family registers the six selectable cells with
+the constants `latest_folds` 2 and `shrunk_prior_sd` 0.5. `arms` scores
+all 12 cells on the four W targets and computes the live-path
+temperatures; `arms --gate-only` runs only the pre-launch BASE and
+live-path gates. `report` rebuilds R4 from the R1, R2 and R3 reports,
+the `arms` checkpoints and the Kickoff record without refitting.
+`$KICKOFF_TABLE` is the frozen Kickoff 2027 record of §11.8, a local
+task-164 artifact built by a local task-164 script; the driver's default
+path points at it. That script clones the launch commit, copies
+`data/world`, `data/v1` and the gitignored `data/tier2` tables into a
+replica, rebuilds the cold-start priors and exports as of the committed
+`data/v1/predictions.json` `generated_at`, and requires the BASE replica
+to reproduce all 12 committed series probabilities within 1e-12. It then
+trains `m48c_lam03` and `m56_l2_0p1` replicas with `train_model_form`,
+rewrites only the `temperature` of each non-`oof_all` cell, exports
+every cell and captures the serving vectors.
+
+The report verifies, among other checks:
+
+- **BASE invariance.** R3's BASE checkpoint equals the post-fix BASE on
+  match ids, map and window indices and all losses (maximum |Δ| 0.0).
+- **Fits unchanged by procedure.** For every R3 configuration the
+  ordinal probabilities, window coefficients and all-rows window
+  temperatures equal the R1 checkpoint of the same λ bit for bit.
+- **Live path.** A fresh `t26_live` W BASE reproduces `data/world`: T
+  0.6637520512605343 and served log loss 0.9247838291380269 on 197 maps.
+  The live-path temperatures of all 12 cells equal the prototype of
+  §11.8 exactly.
+- **Basis.** 51 observed-block values reproduce the earlier task-162
+  values (maximum |Δ| 5.42e-20), every earlier failing gate fails again,
+  and R4 reproduces R3's choice, Δ and SE exactly.
+
+Lane A (R3) took 6,067 s; lane B (the `arms` subcommand and the Kickoff
+record) took 4,834 s, in parallel.
+
+**Provenance.** R3 and the R4 arms ran on the launch commit `df6c2e8`
+(R4's `git_head`); the R4 `report` step ran with the report-side
+verification code at `a80f19b` (commits `ebfba98`, `7adf23a`, `a80f19b`;
+§11.8). A `report` re-run at `a80f19b` reproduces R4 JSON-identically
+apart from the Kickoff path string. sha256: R3 `dd7cffb7…`, R4
+`dd0588ab…`, Kickoff record `96a689e2…` (captured vectors `9fb5aeb1…`).
 
 ### 14.4 The no-skill reference floors of section 4.4
 
