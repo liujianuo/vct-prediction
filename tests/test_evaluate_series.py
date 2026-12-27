@@ -583,3 +583,51 @@ def test_main_sidecar_no_cold_start_prior_flag(
         "n_keys": 0,
     }
     assert calls == [None]
+
+
+# the map-model memo returns cached values and counts hits and misses.
+def test_memoize_map_model_fn_hits_misses_and_key_sensitivity():
+    calls = []
+
+    def fake_map(team1_id, team2_id, map_name, date, matches_df, maps_df):
+        """Return a deterministic 4-vector and count invocations.
+
+        Args:
+            team1_id: Queried team1 id.
+            team2_id: Queried team2 id.
+            map_name: Queried map name.
+            date: Queried as-of date.
+            matches_df: Matches table object.
+            maps_df: Maps table object.
+
+        Returns:
+            A deterministic 4-tuple.
+
+        Raises:
+            Nothing.
+        """
+        calls.append((team1_id, team2_id, map_name, date))
+        return (0.1, 0.2, 0.3, 0.4)
+
+    wrapped = evaluate_series._memoize_map_model_fn(fake_map)
+    first = wrapped("A", "B", "Bind", "2026-01-01", "M", "P")
+    second = wrapped("A", "B", "Bind", "2026-01-01", "M", "P")
+    assert first == second == (0.1, 0.2, 0.3, 0.4)
+    assert len(calls) == 1
+    assert wrapped.cache_stats == {"hits": 1, "misses": 1}
+
+    # A distinct map, team pair, date or frame object each miss.
+    wrapped("A", "B", "Haven", "2026-01-01", "M", "P")
+    wrapped("A", "C", "Bind", "2026-01-01", "M", "P")
+    wrapped("A", "B", "Bind", "2026-01-02", "M", "P")
+    wrapped("A", "B", "Bind", "2026-01-01", "M2", "P")
+    wrapped("A", "B", "Bind", "2026-01-01", "M", "P2")
+    assert len(calls) == 6
+    assert wrapped.cache_stats == {"hits": 1, "misses": 6}
+    assert wrapped("A", "B", "Bind", "2026-01-01", "M", "P") == (
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+    )
+    assert wrapped.cache_stats == {"hits": 2, "misses": 6}

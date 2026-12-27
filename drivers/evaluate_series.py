@@ -55,6 +55,13 @@ the same "baseline is always the cheaper/simpler arm" convention
 ``drivers/evaluate_veto.py`` / ``drivers/evaluate_conditional_logit_ban.py``
 use.
 
+**Map-model memo (task 167 D3).** The driver-local
+:func:`_memoize_map_model_fn` wrapper caches the deterministic Stage-2
+map-model outputs within one run (the RNG drives only the veto
+sampling), so repeated map queries across sampled walks avoid
+recomputing features while outputs stay byte-identical. Hit/miss
+counts are logged at INFO after scoring.
+
 **Prerequisite artifacts.** This driver depends on
 ``drivers/train_ordinal_logit.py``, ``drivers/train_conditional_logit_ban.py``
 and ``drivers/train_conditional_logit_pick.py`` having already been
@@ -209,6 +216,92 @@ def _load_fitted_models(
         )
     )
     return ordinal_model, ban_model, pick_model
+
+
+def _memoize_map_model_fn(map_model_fn):
+    """Memoise a deterministic map-model closure within one driver run.
+
+    Wraps the Stage-2 map-model function returned by
+    :func:`drivers.evaluate.harness_map_model_fn` so repeated queries
+    with the same ``(team1_id, team2_id, map_name, date)`` pair and the
+    same ``matches_df``/``maps_df`` frame objects return the cached
+    tuple instead of recomputing the feature vector and model. The map
+    model is deterministic and consumes no RNG (only the veto-walk
+    sampling uses the RNG), so outputs, RNG consumption order and the
+    written report are unchanged; the cache is driver-local.
+
+    Args:
+        map_model_fn: The six-argument map-model callable to wrap.
+
+    Returns:
+        A wrapped callable with the same signature whose
+        ``cache_stats`` attribute is a ``dict`` with integer ``"hits"``
+        and ``"misses"`` counters. Cached values are stored as the
+        ``tuple(result)`` returned on the first miss.
+
+    Raises:
+        Nothing at wrapping time; any exception raised by
+        ``map_model_fn`` on a cache miss propagates to the caller.
+    """
+    cache: dict[tuple, tuple] = {}
+    stats = {"hits": 0, "misses": 0}
+
+    def memoized(
+        team1_id: str,
+        team2_id: str,
+        map_name: str,
+        date: str,
+        matches_df,
+        maps_df,
+    ):
+        """Return the cached map-model tuple, computing it on a miss.
+
+        The cache key includes ``id(matches_df)`` and ``id(maps_df)``
+        so a different frame object is always a miss even if its
+        identifiers and contents look alike.
+
+        Args:
+            team1_id: The queried team1's stable id.
+            team2_id: The queried team2's stable id.
+            map_name: The map to predict for.
+            date: The as-of cutoff.
+            matches_df: The materialised matches table.
+            maps_df: The materialised maps table.
+
+        Returns:
+            The map model's 4-tuple of outcome probabilities.
+
+        Raises:
+            Anything ``map_model_fn`` raises on a cache miss is
+            propagated unchanged.
+        """
+        key = (
+            team1_id,
+            team2_id,
+            map_name,
+            date,
+            id(matches_df),
+            id(maps_df),
+        )
+        if key in cache:
+            stats["hits"] += 1
+            return cache[key]
+        stats["misses"] += 1
+        result = tuple(
+            map_model_fn(
+                team1_id,
+                team2_id,
+                map_name,
+                date,
+                matches_df,
+                maps_df,
+            )
+        )
+        cache[key] = result
+        return result
+
+    memoized.cache_stats = stats
+    return memoized
 
 
 def _summarize_group(report: dict, best_of: str) -> str:
@@ -504,6 +597,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         player_map_stats_df,
         initial_ratings=initial_ratings,
     )
+    map_model_fn = _memoize_map_model_fn(map_model_fn)
     predictor_fn_by_action = {
         "ban": conditional_logit_ban.make_veto_step_predictor_fn(ban_model),
         "pick": conditional_logit_pick.make_veto_step_predictor_fn(pick_model),
@@ -524,6 +618,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     scored_veto = series_evaluation.score_held_out_series(
         veto_model_fn, held_out, matches_df, maps_df
+    )
+    logger.info(
+        "series map-model memo: hits=%d misses=%d",
+        map_model_fn.cache_stats["hits"],
+        map_model_fn.cache_stats["misses"],
     )
     scored_flat = series_evaluation.score_held_out_series(
         series_evaluation.flat_series_baseline_model,
