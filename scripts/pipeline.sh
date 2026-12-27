@@ -11,7 +11,9 @@
 #            head (discover, scoped scrape/reparse, materialize,
 #            identities, labels, map-pool drift check) then the live
 #            tail (13 steps; 14 with SHADOW_ERA_D00=1, which appends the
-#            optional era_d00 shadow forecast after the live tail: site
+#            optional era_d00 shadow forecast after the live tail; 15
+#            with SHADOW_L0P1_LAST2=1 too, which appends the
+#            l0p1_last2 shadow forecast after the era_d00 one: site
 #            fixtures, team branding, pre-debut identities, cold-start
 #            priors, world export to the site dir, forecast log;
 #            the fixture scrape also writes the timestamp-free TBD
@@ -58,9 +60,12 @@
 #            (site fixtures, team branding, pre-debut identities,
 #            cold-start priors, world export to the site dir, forecast
 #            log), totalling 22/14/20 steps on retrain/up-to-date/
-#            rejected; SHADOW_ERA_D00=1 appends the shadow train then
-#            forecast steps after the live tail, making the totals
-#            24/16/22. As in refresh, the
+#            rejected; SHADOW_ERA_D00=1 appends the era_d00 shadow
+#            train then forecast steps after the live tail (totals
+#            24/16/22) and SHADOW_L0P1_LAST2=1 appends the l0p1_last2
+#            shadow train then forecast steps after the era_d00 ones
+#            (totals 26/18/24 with both, 24/16/22 with only the new
+#            lane). As in refresh, the
 #            pre-debut step runs carry-over-only (--no-split) unless
 #            PRE_DEBUT_SPLIT=1.
 #   report   the reproducible-results chain (M42), run after `retrain`:
@@ -98,9 +103,10 @@ Sequence the existing python -m drivers.* CLIs end to end.
   refresh  discovery + data head + fixture scrape + export + forecast
            log (9 steps; 8 with --config-events). With --all-region
            --site-version S: world data head + live tail (13 steps;
-           14 with SHADOW_ERA_D00=1, which adds the shadow forecast
-           after the live tail); --all-region requires --site-version
-           here
+           14 with SHADOW_ERA_D00=1, which adds the era_d00 shadow
+           forecast after the live tail; 15 with SHADOW_L0P1_LAST2=1
+           too, which adds the l0p1_last2 shadow forecast after it);
+           --all-region requires --site-version here
   retrain  discovery + data head, splits, the five export-consumed
            trainers, the provenance stamp, then the refresh tail
            (16 steps; 15 with --config-events)
@@ -117,9 +123,11 @@ Sequence the existing python -m drivers.* CLIs end to end.
                    8/14 when up to date/rejected). daily with
                    --site-version S appends the live tail (22/14/20
                    steps; 24/16/22 with SHADOW_ERA_D00=1, which adds
-                   shadow train then forecast after the live tail).
-                   refresh requires --site-version S (13 steps; 14
-                   with SHADOW_ERA_D00=1)
+                   era_d00 shadow train then forecast after the live
+                   tail; 26/18/24 with both shadow flags, the
+                   l0p1_last2 shadow train then forecast running after
+                   the era_d00 pair). refresh requires --site-version
+                   S (13 steps; 14 with SHADOW_ERA_D00=1; 15 with both)
   report   re-train the two comparison-only models, run every
            evaluation/diagnostic driver, then summarize_metrics
            (19 steps); run after retrain
@@ -149,14 +157,23 @@ Environment:
   PRE_DEBUT_SPLIT  0 (the default) runs resolve_pre_debut_identities
                    carry-over-only (--no-split); 1 enables `new`
                    splits. Any other value is a usage error (exit 64)
-  SHADOW_ERA_D00   0 (the default) runs no shadow steps; 1 appends
-                   the era_d00 shadow forecast after the live tail
-                   (refresh --all-region) and shadow train then
+  SHADOW_ERA_D00   0 (the default) runs no era_d00 shadow steps; 1
+                   appends the era_d00 shadow forecast after the live
+                   tail (refresh --all-region) and shadow train then
                    forecast after the live tail (daily --all-region
                    --site-version). Shadow steps are wrapped in a
                    1200s timeout; any failure is a WARNING and never
                    affects live outputs. Any other value is a usage
                    error (exit 64)
+  SHADOW_L0P1_LAST2
+                   0 (the default) or 1; independent of
+                   SHADOW_ERA_D00. 1 appends the M56c l0p1_last2 shadow
+                   forecast after the live tail (refresh --all-region)
+                   and its shadow train then forecast after the live
+                   tail (daily --all-region --site-version), after any
+                   era_d00 shadow steps. Same 1200s timeout and
+                   WARNING-only failure policy; any other value is a
+                   usage error (exit 64)
 
 Exit codes:
   0     success
@@ -360,6 +377,17 @@ if [[ "$SHADOW_ERA_D00" != "0" && "$SHADOW_ERA_D00" != "1" ]]; then
   usage >&2
   exit 64
 fi
+# M56c / task 165: opt-in l0p1_last2 shadow steps, independent of
+# SHADOW_ERA_D00. Default 0 keeps every step count, argv and message
+# unchanged; refresh.yml sets 1. Any other value is a usage error so a
+# typo cannot silently skip the lane.
+SHADOW_L0P1_LAST2="${SHADOW_L0P1_LAST2:-0}"
+if [[ "$SHADOW_L0P1_LAST2" != "0" && "$SHADOW_L0P1_LAST2" != "1" ]]; then
+  printf 'pipeline: SHADOW_L0P1_LAST2 must be 0 or 1 (got '\''%s'\'')\n' \
+    "$SHADOW_L0P1_LAST2" >&2
+  usage >&2
+  exit 64
+fi
 
 # D2: `python -m drivers.x` needs the repo root on sys.path, and a
 # relative --output-dir is resolved against the repo root.
@@ -461,19 +489,28 @@ run_optional_step() {
 run_shadow_step() {
   local index="$1"
   local total="$2"
-  local subcommand="$3"
-  shift 3
+  local lane="$3"
+  local subcommand="$4"
+  shift 4
   local -a argv=("$@")
+  local -a lane_args=()
+  if [[ "$lane" != "era_d00" ]]; then
+    lane_args=(--lane "$lane")
+  fi
+  local -a call_argv=(
+    ${lane_args[@]+"${lane_args[@]}"}
+    ${argv[@]+"${argv[@]}"}
+  )
   local args_label=""
-  if (( ${#argv[@]} > 0 )); then
-    args_label=" ${argv[*]}"
+  if (( ${#call_argv[@]} > 0 )); then
+    args_label=" ${call_argv[*]}"
   fi
   printf 'pipeline: [%s/%s] shadow_era %s%s\n' \
     "$index" "$total" "$subcommand" "$args_label" >&2
   local rc=0
   timeout -k 30 "$SHADOW_STEP_TIMEOUT" \
     "$PY" -m drivers.shadow_era "$subcommand" \
-    ${argv[@]+"${argv[@]}"} || rc=$?
+    ${call_argv[@]+"${call_argv[@]}"} || rc=$?
   if (( rc != 0 )); then
     printf 'pipeline: WARNING: shadow step [%s/%s] shadow_era %s failed (exit %s); live outputs unaffected\n' \
       "$index" "$total" "$subcommand" "$rc" >&2
@@ -484,16 +521,17 @@ run_shadow_step() {
 run_shadow_steps() {
   local index="$1"
   local total="$2"
+  local lane="$3"
   local subcommand
-  shift 2
+  shift 3
   for subcommand in "$@"; do
     index=$((index + 1))
     if [[ "$subcommand" == "forecast" ]]; then
-      run_shadow_step "$index" "$total" forecast \
+      run_shadow_step "$index" "$total" "$lane" forecast \
         --version "$VERSION" --site-version "$SITE_VERSION" \
         --output-dir "$OUTPUT_DIR"
     else
-      run_shadow_step "$index" "$total" train \
+      run_shadow_step "$index" "$total" "$lane" train \
         --version "$VERSION" --output-dir "$OUTPUT_DIR"
     fi
   done
@@ -716,12 +754,13 @@ run_refresh_all_region() {
   )
   local index=0
   local total=13
-  local shadow_on="no"
   local step
   local -a scrape_extra=()
   if [[ "$SHADOW_ERA_D00" == "1" ]]; then
-    total=14
-    shadow_on="yes"
+    total=$((total + 1))
+  fi
+  if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+    total=$((total + 1))
   fi
   if [[ "$INCREMENTAL" == "yes" ]]; then
     # Capture the registry before discover_events can flip an event
@@ -768,8 +807,12 @@ run_refresh_all_region() {
   done
   run_live_tail "$index" "$total"
   index=$((index + LIVE_TAIL_STEPS))
-  if [[ "$shadow_on" == "yes" ]]; then
-    run_shadow_steps "$index" "$total" forecast
+  if [[ "$SHADOW_ERA_D00" == "1" ]]; then
+    run_shadow_steps "$index" "$total" era_d00 forecast
+    index=$((index + 1))
+  fi
+  if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+    run_shadow_steps "$index" "$total" l0p1_last2 forecast
     index=$((index + 1))
   fi
   printf 'pipeline: refresh ok (%s steps)\n' "$index" >&2
@@ -783,13 +826,14 @@ run_daily_all_region() {
   local retrained="no"
   local index=0
   local total=16
-  local shadow_on="no"
   local step
   if [[ -n "$SITE_VERSION" ]]; then
     total=22
     if [[ "$SHADOW_ERA_D00" == "1" ]]; then
-      total=24
-      shadow_on="yes"
+      total=$((total + 2))
+    fi
+    if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+      total=$((total + 2))
     fi
   fi
 
@@ -837,8 +881,12 @@ run_daily_all_region() {
     if [[ -n "$SITE_VERSION" ]]; then
       run_live_tail "$index" "$total"
       index=$((index + LIVE_TAIL_STEPS))
-      if [[ "$shadow_on" == "yes" ]]; then
-        run_shadow_steps "$index" "$total" train forecast
+      if [[ "$SHADOW_ERA_D00" == "1" ]]; then
+        run_shadow_steps "$index" "$total" era_d00 train forecast
+        index=$((index + 2))
+      fi
+      if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+        run_shadow_steps "$index" "$total" l0p1_last2 train forecast
         index=$((index + 2))
       fi
     fi
@@ -918,8 +966,12 @@ run_daily_all_region() {
     if [[ -n "$SITE_VERSION" ]]; then
       run_live_tail "$index" "$total"
       index=$((index + LIVE_TAIL_STEPS))
-      if [[ "$shadow_on" == "yes" ]]; then
-        run_shadow_steps "$index" "$total" train forecast
+      if [[ "$SHADOW_ERA_D00" == "1" ]]; then
+        run_shadow_steps "$index" "$total" era_d00 train forecast
+        index=$((index + 2))
+      fi
+      if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+        run_shadow_steps "$index" "$total" l0p1_last2 train forecast
         index=$((index + 2))
       fi
     fi
@@ -951,8 +1003,12 @@ run_daily_all_region() {
   if [[ -n "$SITE_VERSION" ]]; then
     run_live_tail "$index" "$total"
     index=$((index + LIVE_TAIL_STEPS))
-    if [[ "$shadow_on" == "yes" ]]; then
-      run_shadow_steps "$index" "$total" train forecast
+    if [[ "$SHADOW_ERA_D00" == "1" ]]; then
+      run_shadow_steps "$index" "$total" era_d00 train forecast
+      index=$((index + 2))
+    fi
+    if [[ "$SHADOW_L0P1_LAST2" == "1" ]]; then
+      run_shadow_steps "$index" "$total" l0p1_last2 train forecast
       index=$((index + 2))
     fi
   fi

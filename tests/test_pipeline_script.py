@@ -75,10 +75,10 @@ def _run(args, tmp_path, **env):
             directory (proving the script still finds ``drivers``).
         **env: Extra environment variables for the script process, e.g.
             ``FAKE_FAIL_MODULE`` and ``FAKE_FAIL_CODE``. An inherited
-            ``PRE_DEBUT_SPLIT`` and ``SHADOW_ERA_D00`` are dropped
-            from the parent environment first so a developer's shell
-            cannot flip the pinned defaults; explicit values passed
-            here still win.
+            ``PRE_DEBUT_SPLIT``, ``SHADOW_ERA_D00`` and
+            ``SHADOW_L0P1_LAST2`` are dropped from the parent
+            environment first so a developer's shell cannot flip the
+            pinned defaults; explicit values passed here still win.
 
     Returns:
         A ``(CompletedProcess, list_of_logged_argv)`` tuple where the
@@ -92,6 +92,7 @@ def _run(args, tmp_path, **env):
     full_env = dict(os.environ)
     full_env.pop("PRE_DEBUT_SPLIT", None)
     full_env.pop("SHADOW_ERA_D00", None)
+    full_env.pop("SHADOW_L0P1_LAST2", None)
     full_env.update(
         {
             "PYTHON": str(shim),
@@ -2191,3 +2192,292 @@ def test_shadow_timeout_wrapper_present():
     assert text.count("timeout -k 30") == 1
     assert 'SHADOW_STEP_TIMEOUT=1200' in text
     assert 'timeout -k 30 "$SHADOW_STEP_TIMEOUT"' in text
+
+
+# --------------------------------------------------------------------------
+# M56c / task 165: SHADOW_L0P1_LAST2 toggle
+# --------------------------------------------------------------------------
+
+
+# SHADOW_L0P1_LAST2=1 refresh --all-region appends the lane forecast
+# last with --lane l0p1_last2; with both flags the lane runs after
+# era_d00 in 15 steps.
+def test_lane_shadow_refresh_order_and_totals(tmp_path):
+    out = tmp_path / "out"
+    proc, log = _run(
+        [
+            "refresh", "--all-region", "--version", "world",
+            "--site-version", "v1", "--output-dir", str(out),
+        ],
+        tmp_path,
+        SHADOW_L0P1_LAST2="1",
+    )
+    assert proc.returncode == 0
+    argvs = [_driver_argv(line) for line in log]
+    assert len(argvs) == 14
+    assert argvs[7:13] == _live_tail_expected("world", "v1", out)
+    assert argvs[-1] == [
+        "drivers.shadow_era", "forecast",
+        "--lane", "l0p1_last2",
+        "--version", "world",
+        "--site-version", "v1",
+        "--output-dir", str(out),
+    ]
+    assert "[14/14] shadow_era forecast --lane l0p1_last2" in (
+        proc.stderr
+    )
+    assert "refresh ok (14 steps)" in proc.stderr
+
+    both_dir = tmp_path / "both"
+    both_dir.mkdir()
+    proc2, log2 = _run(
+        [
+            "refresh", "--all-region", "--version", "world",
+            "--site-version", "v1", "--output-dir", str(out),
+        ],
+        both_dir,
+        SHADOW_ERA_D00="1",
+        SHADOW_L0P1_LAST2="1",
+    )
+    assert proc2.returncode == 0
+    argvs2 = [_driver_argv(line) for line in log2]
+    assert len(argvs2) == 15
+    assert argvs2[-2] == [
+        "drivers.shadow_era", "forecast",
+        "--version", "world",
+        "--site-version", "v1",
+        "--output-dir", str(out),
+    ]
+    assert argvs2[-1] == [
+        "drivers.shadow_era", "forecast",
+        "--lane", "l0p1_last2",
+        "--version", "world",
+        "--site-version", "v1",
+        "--output-dir", str(out),
+    ]
+    assert "[15/15] shadow_era forecast --lane l0p1_last2" in (
+        proc2.stderr
+    )
+    assert "refresh ok (15 steps)" in proc2.stderr
+
+
+# Daily with both shadow flags has 26/18/24 steps and runs era train,
+# era forecast, lane train, lane forecast after append_forecast_log;
+# lane-only has 24/16/22.
+def test_lane_shadow_daily_totals_and_order(tmp_path):
+    out = tmp_path / "out"
+    cases = [
+        ("retrained", {}, 26),
+        (
+            "up-to-date",
+            {
+                "FAKE_FAIL_MODULE": "check_training_set",
+                "FAKE_FAIL_CODE": "10",
+            },
+            18,
+        ),
+        (
+            "rejected",
+            {
+                "FAKE_FAIL_MODULE": "check_model_promotion",
+                "FAKE_FAIL_CODE": "4",
+            },
+            24,
+        ),
+    ]
+    for name, env, expected_total in cases:
+        run_dir = tmp_path / f"both-{name}"
+        run_dir.mkdir()
+        proc, log = _run(
+            [
+                "daily", "--all-region", "--version", "world",
+                "--site-version", "v1", "--output-dir", str(out),
+            ],
+            run_dir,
+            SHADOW_ERA_D00="1",
+            SHADOW_L0P1_LAST2="1",
+            **env,
+        )
+        assert proc.returncode == 0, (name, proc.stderr)
+        argvs = [_driver_argv(line) for line in log]
+        assert len(argvs) == expected_total, name
+        shadow = [
+            (idx, argv) for idx, argv in enumerate(argvs)
+            if argv[0] == "drivers.shadow_era"
+        ]
+        assert [argv[1] for _idx, argv in shadow] == [
+            "train", "forecast", "train", "forecast",
+        ], name
+        assert shadow[0][1] == [
+            "drivers.shadow_era", "train",
+            "--version", "world", "--output-dir", str(out),
+        ]
+        assert shadow[1][1] == [
+            "drivers.shadow_era", "forecast",
+            "--version", "world", "--site-version", "v1",
+            "--output-dir", str(out),
+        ]
+        assert shadow[2][1] == [
+            "drivers.shadow_era", "train",
+            "--lane", "l0p1_last2",
+            "--version", "world", "--output-dir", str(out),
+        ]
+        assert shadow[3][1] == [
+            "drivers.shadow_era", "forecast",
+            "--lane", "l0p1_last2",
+            "--version", "world", "--site-version", "v1",
+            "--output-dir", str(out),
+        ]
+        append_idx = next(
+            idx for idx, argv in enumerate(argvs)
+            if argv[0] == "drivers.append_forecast_log"
+        )
+        assert append_idx < shadow[0][0], name
+        assert shadow[0][0] < shadow[1][0] < shadow[2][0] < (
+            shadow[3][0]
+        ), name
+        assert f"daily ok ({expected_total} steps" in proc.stderr
+        assert "/26]" in proc.stderr
+    lane_cases = [
+        ("retrained", {}, 24),
+        (
+            "up-to-date",
+            {
+                "FAKE_FAIL_MODULE": "check_training_set",
+                "FAKE_FAIL_CODE": "10",
+            },
+            16,
+        ),
+        (
+            "rejected",
+            {
+                "FAKE_FAIL_MODULE": "check_model_promotion",
+                "FAKE_FAIL_CODE": "4",
+            },
+            22,
+        ),
+    ]
+    for name, env, expected_total in lane_cases:
+        run_dir = tmp_path / f"lane-{name}"
+        run_dir.mkdir()
+        proc, log = _run(
+            [
+                "daily", "--all-region", "--version", "world",
+                "--site-version", "v1", "--output-dir", str(out),
+            ],
+            run_dir,
+            SHADOW_L0P1_LAST2="1",
+            **env,
+        )
+        assert proc.returncode == 0, (name, proc.stderr)
+        argvs = [_driver_argv(line) for line in log]
+        assert len(argvs) == expected_total, name
+        shadow = [
+            argv for argv in argvs
+            if argv[0] == "drivers.shadow_era"
+        ]
+        assert [argv[1] for argv in shadow] == [
+            "train", "forecast",
+        ], name
+        assert shadow[0][2:4] == ["--lane", "l0p1_last2"]
+        assert shadow[1][2:4] == ["--lane", "l0p1_last2"]
+        assert f"daily ok ({expected_total} steps" in proc.stderr
+
+
+# A lane shadow step failure (exit 1 or 124) still exits 0 with the
+# WARNING line and leaves every live argv unchanged.
+@pytest.mark.parametrize("code", ["1", "124"])
+def test_lane_shadow_failure_is_warning_only(tmp_path, code):
+    out = tmp_path / "out"
+    proc, log = _run(
+        [
+            "refresh", "--all-region", "--version", "world",
+            "--site-version", "v1", "--output-dir", str(out),
+        ],
+        tmp_path,
+        SHADOW_L0P1_LAST2="1",
+        FAKE_FAIL_MODULE="shadow_era",
+        FAKE_FAIL_CODE=code,
+    )
+    assert proc.returncode == 0
+    argvs = [_driver_argv(line) for line in log]
+    live = [
+        argv for argv in argvs
+        if argv[0] != "drivers.shadow_era"
+    ]
+    assert len(live) == 13
+    assert argvs[7:13] == _live_tail_expected("world", "v1", out)
+    assert argvs[-1][:5] == [
+        "drivers.shadow_era",
+        "forecast",
+        "--lane",
+        "l0p1_last2",
+        "--version",
+    ]
+    assert (
+        f"pipeline: WARNING: shadow step [14/14] shadow_era forecast "
+        f"failed (exit {code}); live outputs unaffected"
+        in proc.stderr
+    )
+    assert "refresh ok (14 steps)" in proc.stderr
+
+
+# SHADOW_L0P1_LAST2=2 is a usage error; unset or 0 give identical argv
+# and stderr.
+def test_lane_shadow_toggle_validation_and_off_unchanged(tmp_path):
+    out = tmp_path / "out"
+    proc, log = _run(
+        [
+            "refresh", "--all-region", "--version", "world",
+            "--site-version", "v1", "--output-dir", str(out),
+        ],
+        tmp_path,
+        SHADOW_L0P1_LAST2="2",
+    )
+    assert proc.returncode == 64
+    assert log == []
+    assert "SHADOW_L0P1_LAST2 must be 0 or 1" in proc.stderr
+    results = []
+    for value in (None, "0"):
+        run_dir = tmp_path / f"run-{value}"
+        run_dir.mkdir()
+        kwargs = {} if value is None else {"SHADOW_L0P1_LAST2": value}
+        proc, log = _run(
+            [
+                "refresh", "--all-region", "--version", "world",
+                "--site-version", "v1", "--output-dir", str(out),
+            ],
+            run_dir,
+            **kwargs,
+        )
+        assert proc.returncode == 0
+        argvs = [_driver_argv(line) for line in log]
+        assert len(argvs) == 13
+        assert argvs[7:] == _live_tail_expected("world", "v1", out)
+        assert "refresh ok (13 steps)" in proc.stderr
+        assert not _shadow_calls(log)
+        results.append((argvs, proc.stderr))
+    assert results[0] == results[1]
+
+
+# The v1 chains, report and daily --all-region without --site-version
+# never run the lane even with SHADOW_L0P1_LAST2=1.
+def test_lane_shadow_never_runs_on_v1_or_report_chains(tmp_path):
+    cases = [
+        ["refresh", "--version", "v1", "--output-dir", "out"],
+        ["retrain", "--version", "v1", "--output-dir", "out"],
+        ["daily", "--version", "v1", "--output-dir", "out"],
+        ["refresh", "--config-events", "--version", "v1",
+         "--output-dir", "out"],
+        ["report", "--version", "v1", "--output-dir", "out"],
+        ["daily", "--all-region", "--version", "world",
+         "--output-dir", "out"],
+    ]
+    for index, args in enumerate(cases):
+        run_dir = tmp_path / f"case-{index}"
+        run_dir.mkdir()
+        proc, log = _run(
+            args, run_dir, SHADOW_L0P1_LAST2="1"
+        )
+        assert proc.returncode == 0, (args, proc.stderr)
+        assert not _shadow_calls(log), args
