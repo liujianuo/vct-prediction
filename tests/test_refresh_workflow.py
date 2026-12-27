@@ -1793,3 +1793,68 @@ def test_shadow_paths_not_gitignored():
             check=False,
         )
         assert proc.returncode == 1, path
+
+
+# --------------------------------------------------------------------------
+# M56c / task 165: l0p1_last2 shadow env, guard allowlist and commit staging
+# --------------------------------------------------------------------------
+
+_SHADOW_L0P1_LAST2_FILES = (
+    "data/shadow_l0p1_last2/shadow_log.jsonl",
+    "data/shadow_l0p1_last2/shadow_provenance.json",
+    "data/shadow_l0p1_last2/ordinal_logit_model.json",
+    "data/shadow_l0p1_last2/temperature_scaling_model.json",
+    "data/shadow_l0p1_last2/model_form.json",
+)
+
+
+# The workflow env sets SHADOW_L0P1_LAST2 to "1".
+def test_env_sets_shadow_l0p1_last2():
+    text = _load()
+    assert 'SHADOW_L0P1_LAST2: "1"' in text
+    assert 'SHADOW_ERA_D00: "1"' in text
+
+
+# The guard and commit blocks contain exactly five l0p1_last2 paths and
+# still exactly five era_d00 paths.
+def test_guard_and_commit_include_both_shadow_lanes():
+    text = _load()
+    guard = _step_block_by_id(text, "tracked-guard")
+    commit = _step_block_by_id(text, "commit")
+    assert guard.count("data/shadow_era_d00/") == 5
+    assert commit.count("data/shadow_era_d00/") == 5
+    assert guard.count("data/shadow_l0p1_last2/") == 5
+    assert commit.count("data/shadow_l0p1_last2/") == 5
+    for path in _SHADOW_FILES:
+        assert f'-e "{path}"' in guard
+        assert f'"{path}"' in commit
+    for path in _SHADOW_L0P1_LAST2_FILES:
+        assert f'-e "{path}"' in guard
+        assert f'"{path}"' in commit
+    assert "if [[ -f \"$f\" ]]; then" in commit
+    assert 'git add "$f"' in commit
+
+
+# The five l0p1_last2 shadow paths are not gitignored.
+def test_shadow_l0p1_last2_paths_not_gitignored():
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git not available")
+    inside = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=str(REPO_ROOT),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if inside.returncode != 0:
+        pytest.skip("not inside a git work tree")
+    for path in _SHADOW_L0P1_LAST2_FILES:
+        proc = subprocess.run(
+            ["git", "check-ignore", path],
+            cwd=str(REPO_ROOT),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 1, path
