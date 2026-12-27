@@ -10,8 +10,8 @@
     },
     "model": {
       "marginal_binary_accuracy": 0.6040609137055838,
-      "mean_log_loss": 0.9249090764259519,
-      "mean_rps": 0.7319546996946646
+      "mean_log_loss": 0.9247838291380271,
+      "mean_rps": 0.7317910980686949
     },
     "n_eval": 197
   },
@@ -28,8 +28,8 @@
     "seed": 2026,
     "two_stage": {
       "marginal_binary_accuracy": 0.6666666666666666,
-      "mean_log_loss": 1.3481394077193039,
-      "mean_rps": 0.6376121664867852
+      "mean_log_loss": 1.3478458170216292,
+      "mean_rps": 0.6373477141032765
     }
   },
   "source_reports": [
@@ -39,7 +39,7 @@
     "eval_report_ordinal_logit_temperature.json",
     "series_evaluation_report.json"
   ],
-  "summarized_at": "2026-12-25T19:50:47",
+  "summarized_at": "2026-12-27T21:18:42",
   "veto": {
     "ban": {
       "baseline": {
