@@ -2272,7 +2272,10 @@ BASE):
   sample sizes: the `oof_shrunk` slopes stay between 1.679 and 1.843,
   and no shrunk cell has a one-SE gain.
 - **Observed block.** `l0p3_off` is the only cell in the study whose CI
-  excludes zero; it is ineligible and also fails A4a.
+  lies wholly below zero; it is ineligible and also fails A4a. Two
+  observed cells are significantly worse than BASE: `l0p3_oofall`
+  (+0.000772 [+0.000067, +0.001476]) and `l0p1_oofall` (+0.001880
+  [+0.000474, +0.003292]).
 
 The per-window temperatures of the selectable cells (56 windows; no
 window at either grid bound) show how much less the latest folds
@@ -2450,10 +2453,10 @@ fixture, and the shadow never reaches the site (operations in §14.3m).
 *Summary.* The CV supports H-T for the `world_multi` model: fitting the
 temperature on the two latest folds removes the CV flatness (slope
 1.013) and lowers the loss by 0.002677. That gain does not clear the
-strict bar, does not improve the late-season live-like targets, and is
-reversed on the 2026 season opener, where the candidate is significantly
-worse than BASE. The live model is unchanged, and the candidate is
-followed only descriptively.
+strict bar, is indistinguishable from BASE on the late-season live-like
+targets, and is reversed on the 2026 season opener, where the candidate
+is significantly worse than BASE. The live model is unchanged, and the
+candidate is followed only descriptively.
 
 **Provenance and disclosure (task 164).** R3 and the R4 arms ran on the
 launch commit `df6c2e8`, which R4 records as its `git_head`. R4 was
@@ -4265,10 +4268,13 @@ captured vectors equal the frozen record's for both arms (maximum |Δ|
 **First deployment (bootstrap).** Refresh never trains, so the lane
 bootstraps on the first daily run after its commits reach the remote
 (the `41 7 * * *` schedule, or a dispatch with `retrain=true`): any of
-the three daily paths runs `train` then `forecast`. The job summary
-then shows `shadow l0p1_last2 train: trained` and a forecast line ending
-in `T=…`, and the bot commit adds the lane's files (a shadow-only commit
-still lands; one extra Vercel deploy). Until then each refresh logs
+the three daily paths runs `train` then `forecast`. A `force_promote`
+dispatch also takes the daily-retrain path, but it overrides a
+metric-only rejection of the live model as well, so bootstrap with
+`retrain=true` and without `force_promote`. The job summary then shows
+`shadow l0p1_last2 train: trained` and a forecast line ending in `T=…`,
+and the bot commit adds the lane's files (a shadow-only commit still
+lands; one extra Vercel deploy). Until then each refresh logs
 `shadow l0p1_last2 forecast: shadow stale/absent; nothing appended`.
 The lane's files appear in the repository only after that first daily
 run.
