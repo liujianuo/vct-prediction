@@ -32,10 +32,10 @@ thirteen development features; gives new or rebuilt teams a player-based
 cold-start rating whose offset also moves their other team-strength
 features; and is retrained daily behind a noise-aware promotion gate. On
 the chronological held-out split (75 matches, 197 maps) the live map model
-improves on a shrunk-win-rate baseline in log loss (0.9249 against
-0.9317) and ranked probability score (0.7320 against 0.7428). The
+improves on a shrunk-win-rate baseline in log loss (0.9248 against
+0.9317) and ranked probability score (0.7318 against 0.7428). The
 veto-marginalised series predictor improves on a flat scoreline classifier
-over 66 best-of-three series (log loss 1.3481 against 1.3783; match
+over 66 best-of-three series (log loss 1.3478 against 1.3783; match
 accuracy 0.667 against 0.530, standard error 0.058). The learned ban and
 pick models improve on a frequency baseline. The held-out sets are small,
 so differences of this size are directional rather than established.
@@ -84,14 +84,14 @@ local scrape cache. Task and milestone numbers in parentheses, such as
 records are not part of the public repository. Section 14 gives the
 commands.
 
-**Status (as of 2026-12-26).**
+**Status (as of 2026-12-27).**
 
 | Item | Value |
 |---|---|
 | Live dataset | `world`: 11 events of 2026, 502 matches, 1,268 maps |
 | Live map model | `m48_sep_wide`: ordinal logit, 14 features, L2 λ = 1.0, temperature T = 0.6638 |
 | Live `model_version` | `64a4c48…` (`data/world/model_provenance.json`) |
-| Held-out summary | `data/world/metrics_summary.json`, summarised 2026-12-25T19:50:47 |
+| Held-out summary | `data/world/metrics_summary.json`, summarised 2026-12-27T21:18:42, in-corpus priors |
 | Prospective test | era_d00 shadow comparison on 2027 maps (§10.8, §14.3f) |
 | Calibration follow-up | frozen Kickoff 2027 record with PC-1/PC-2 reads; `l0p1_last2` shadow, descriptive (§11.8, §14.3m) |
 | Site | <https://vctpredictor.vercel.app> |
@@ -546,10 +546,11 @@ in §14.1.
 debut keys and for fixture teams with no completed match, and the export
 passes them to the Predictor. Training, the bootstrap replicates and the
 promotion gate apply the same in-corpus priors, so the served model is
-trained and gated under the feature regime it is served with; the
-evaluation drivers stay flat (§6.12). A prior problem never fails a
-refresh, export, trainer or gate: every consumer falls back to flat priors
-with a warning.
+trained and gated under the feature regime it is served with. The per-map
+and series metrics drivers that produce the held-out summary apply them
+too (§6.12, §14.7); the research harnesses stay flat (§12.1). A prior
+problem never fails a refresh, export, trainer, gate or metrics driver:
+every consumer falls back to flat priors with a warning.
 
 **Cold-side strength imputation (task 160).** The prior also shifts a cold
 side's six other strength features along their league-wide relation to
@@ -1290,20 +1291,21 @@ RPS paired Δ −0.000806 (SE 0.000737).
 | Arm | RPS | Log loss | Marginal accuracy |
 |---|---|---|---|
 | Four-way baseline (shrunk win rates) | 0.7428 | 0.9317 | 0.543 |
-| **`m48_sep_wide` plus temperature** | **0.7320** | **0.9249** | **0.604** |
-| Difference, model minus baseline | −0.0109 | −0.0068 | +0.061 |
+| **`m48_sep_wide` plus temperature** | **0.7318** | **0.9248** | **0.604** |
+| Difference, model minus baseline | −0.0110 | −0.0069 | +0.061 |
 
 The accuracy difference is 12 of 197 maps. The summary carries no paired
 interval for the baseline comparison, so these differences are reported
 as point estimates. Live veto and series results are in §7.3 and §8.2;
 the live model's calibration is analysed in §11.
 
-**Flat-prior scoring gap.** The per-map and series evaluation drivers
-build features with flat priors, while serving and the promotion gate use
-the in-corpus cold-start priors. On the 197-map split the summary's
-flat-prior scoring is 0.000125 log loss and 0.000164 RPS higher than the
-served scoring (0.924909 against 0.924784; 0.731955 against 0.731791).
-Every row differs, because the priors shift the Elo path for every team.
+**Scoring regime.** The summary scores the served coefficients with the
+in-corpus cold-start priors that serving and the promotion gate apply
+(§3.8), so the table reproduces the gate's figure for the live model
+(log loss 0.924784, RPS 0.731791). Scoring the same coefficients with
+flat priors raises log loss by 0.000125 and RPS by 0.000164 (0.924909
+and 0.731955). Every row differs between the two regimes, because the
+priors shift the Elo path of every team.
 
 ---
 
@@ -1427,8 +1429,8 @@ from the 75 test matches, 10 ancestral samples, seed 2026):
 | Arm | RPS | Log loss | Match-win accuracy |
 |---|---|---|---|
 | **Flat scoreline baseline** | 0.6645 | 1.3783 | 0.530 |
-| **Veto-marginalised two-stage** | **0.6376** | **1.3481** | **0.667** |
-| Difference, two-stage minus flat | **-0.0269** | **-0.0301** | **+0.136** |
+| **Veto-marginalised two-stage** | **0.6373** | **1.3478** | **0.667** |
+| Difference, two-stage minus flat | **-0.0272** | **-0.0304** | **+0.136** |
 
 The match-accuracy difference is 9 of 66 series, and the summary's
 standard error of the two-stage match accuracy is 0.058. No paired
@@ -1448,7 +1450,9 @@ samples, seed 2026:
 The two-stage pipeline wins on all three metrics at both scales. Section
 12.1 states how much weight that can carry.
 
-Regenerate with `python -m drivers.evaluate_series`.
+Regenerate with `python -m drivers.evaluate_series`. On the live model
+the driver applies the in-corpus cold-start priors by default
+(`--no-cold-start-prior` scores flat; §14.7).
 
 ### 8.3 Stage isolation: what does Stage-1 error cost?
 
@@ -2554,10 +2558,10 @@ not reporting.
    32.3% ranked-entry construction; twenty fixtures projected to roughly
    35 minutes.
 10. **Research harnesses use flat priors.** Every CV family of §10 and §11
-    scores with flat cold-start priors, while the served model uses
-    in-corpus priors; the curated held-out summary is also scored with
-    flat priors (§6.12). The interactions of the research candidates with
-    the live priors are therefore unmeasured.
+    scores with flat cold-start priors, while the served model and the
+    curated held-out summary (§6.12) use in-corpus priors. The
+    interactions of the research candidates with the live priors are
+    therefore unmeasured.
 
 The pre-registered expectation for any scale-up, written down *before* the
 ablation that would test it: more data should most help the shrinkage
@@ -3328,7 +3332,11 @@ logs a WARNING and retries without priors. The summary line appends
 candidate and baseline with the same mapping (the feature regime
 belongs to serving, not to a model) and records
 `cold_start_priors: {applied, n_keys}` in `promotion_report.json`.
-Evaluation drivers stay flat; `retrospective_forecasts` trains per day
+`drivers.evaluate` (on the model-form `ordinal_logit_temperature` arm)
+and `drivers.evaluate_series` take the same two flags, score with the
+same soft mapping, and record `cold_start_priors: {applied, n_keys}` in
+their reports (§14.7). The other evaluation drivers stay flat;
+`retrospective_forecasts` trains per day
 in `<work-dir>/<day>/`, where no `tier2/` exists, so it stays flat
 unless there are D2 keys and a tier-2 dir.
 
@@ -4019,8 +4027,9 @@ slopes (Elo SD 103.95) and pools its cold rows with the `world` run. R4
 is `check_model_promotion` without `--force`. Re-running
 `evaluate_cold_start_prior` now includes the imputation, because its prior
 arm uses the live defaults; existing local reports are not regenerated.
-The `data/world/metrics_summary.json` summary was regenerated after the
-live retrain (`model_version 64a4c48…`, flat-prior scoring; see §14.7).
+The `data/world/metrics_summary.json` summary describes the live retrain
+(`model_version 64a4c48…`) scored with the in-corpus priors (task 167;
+see §14.7).
 
 ### 14.3k Model-scale / flatness study (M56, task 162)
 
@@ -4364,7 +4373,8 @@ copy of the held-out evaluation numbers (per-map, series and veto step
 metrics), mapped from the five raw evaluation reports by
 `presentation/metrics.py`. When the summary file is absent the export ships
 `metrics: {}` and logs a WARNING; when it is present but malformed the export
-aborts. Regenerating it is a manual step (see the runbook in §14.7).
+aborts. The Metrics summary workflow regenerates it after each promoted
+CI retrain (§14.8); the manual runbook in §14.7 covers v1 and recovery.
 
 **Results block (P33).** The artifact carries `contract_version: 7` and a
 top-level `results` array alongside `fixtures` (every upcoming fixture now
@@ -4824,15 +4834,15 @@ pytest                   # full suite, including the slow real-data tests
 cd web && npm test       # Vitest suite
 ```
 
-As of 2026-12-25 the fast suite collects 3,626 tests and the slow marker
-41 more (3,667 in all); its last full run passed 3,625 with one known
+As of 2026-12-27 the fast suite collects 3,755 tests and the slow marker
+41 more (3,796 in all); its last full run passed 3,754 with one known
 pre-existing failure (`test_replicate_matrix_intervals_six_category_case`).
 The web suite is 569 tests across 65 files, all passing.
 
 ### 14.7 Pipeline script
 
 `scripts/pipeline.sh` sequences the existing `python -m drivers.*` CLIs into
-four entry points. It reimplements no driver logic: it threads one
+five entry points. It reimplements no driver logic: it threads one
 `--version` and `--output-dir` through every versioned driver and stops at
 the first nonzero exit, propagating that driver's code.
 
@@ -4841,6 +4851,7 @@ scripts/pipeline.sh refresh                 # scheduled chain, 9 steps
 scripts/pipeline.sh retrain                 # triggered refit, 16 steps
 scripts/pipeline.sh daily                   # P31 daily retrain (gated)
 scripts/pipeline.sh report                  # reproducible-results chain, 19 steps
+scripts/pipeline.sh metrics --all-region    # world held-out metrics summary, 6 steps
 scripts/pipeline.sh refresh --config-events # legacy config-driven path, 8 steps
 ```
 
@@ -4903,15 +4914,30 @@ intervals), and finishes with `summarize_metrics`. It never touches
 `model_provenance.json`. It is long-running and is **not** in CI; the full
 reproduction is `retrain && report`.
 
+**`metrics`** runs the six drivers behind the curated held-out summary
+(P21a, task 167): `evaluate --model four_way_baseline` → `evaluate --model
+ordinal_logit_temperature` → `evaluate_conditional_logit_ban` →
+`evaluate_conditional_logit_pick` → `evaluate_series` →
+`summarize_metrics`, and finishes with `pipeline: metrics ok (6 steps)`.
+`--all-region` adds `--multi-region` to the ban and pick evaluators. The
+drivers run with their prior-aware defaults (see **Prior-aware scoring**
+below). The chain writes only evaluation outputs and
+`metrics_summary.json`; it never touches the models,
+`model_provenance.json`, `predictions.json` or the forecast log. The
+Metrics summary workflow runs it in CI after each promoted retrain
+(§14.8).
+
 Contract and options:
 
 - `--version V` (default `v1`) and `--output-dir D` (default `data`) thread
   through every versioned driver. A relative `--output-dir` resolves against the
   repo root, not the caller's working directory.
 - `--config-events` (refresh/retrain/daily only; usage error `64` with
-  `report`) uses the legacy `config.json` `event_urls`/`fixture_event_urls`
-  path instead of the event registry and skips discovery.
-- `--all-region` selects the world chain for `daily` and `refresh`.
+  `report` or `metrics`) uses the legacy `config.json`
+  `event_urls`/`fixture_event_urls` path instead of the event registry
+  and skips discovery.
+- `--all-region` selects the world chain for `daily` and `refresh`; with
+  `metrics` it passes `--multi-region` to the ban and pick evaluators.
   `daily --all-region` without `--site-version` is the P37 shadow chain
   (16/8/14 steps, no live tail). `daily --all-region --site-version S`
   appends the six-step live tail (22/14/20 steps);
@@ -4920,11 +4946,12 @@ Contract and options:
   shadow flags off; the deployed workflow sets both (26/18/24 and 15
   steps; §14.3f, §14.3m). `refresh --all-region`
   without `--site-version`, any
-  `--site-version` without `--all-region`, and `retrain`/`report` with
-  `--all-region` exit `64`. `--site-version S` is validated like
-  `--version` and threads the site directory to `export_predictions
-  --site-version S` and `append_forecast_log --version S` (the fixture
-  scrape uses `--select-version site`).
+  `--site-version` without `--all-region`, `retrain`/`report` with
+  `--all-region`, and `metrics` with `--site-version` exit `64`.
+  `--site-version S` is validated like `--version` and threads the site
+  directory to `export_predictions --site-version S` and
+  `append_forecast_log --version S` (the fixture scrape uses
+  `--select-version site`).
 - `PYTHON=` overrides the interpreter (`python` by default).
 - Exit codes: `0` success, `64` usage error, otherwise the failing driver's own
   code (including `2` for robots fetch failure or invalid event
@@ -4939,8 +4966,8 @@ The scheduled GitHub Actions workflow that runs `refresh`, delta-checks the
 result and commits `predictions.json` is §14.8.
 
 **Metrics regeneration runbook (P21a).** The evaluation reports are
-gitignored, so the committed `metrics_summary.json` is regenerated by hand
-after a retrain and re-evaluation:
+gitignored, so a committed `metrics_summary.json` is regenerated from a
+fresh evaluation after each retrain. For v1 that is a manual sequence:
 
 1. `scripts/pipeline.sh retrain`
 2. `scripts/pipeline.sh report`
@@ -4948,11 +4975,28 @@ after a retrain and re-evaluation:
 
 **World (live) summary.** The live site reads
 `data/world/metrics_summary.json` (see §14.8); the v1 summary from the runbook
-above is not read by the live export. Regenerate the world summary by hand
-after a world retrain, running the five evaluation drivers detached on a
-frozen copy of `data/world` plus a `git archive` of the code (the series
-driver takes about 1–1.5 h; the fixed copy stops a concurrent retrain from
-mixing model builds):
+above is not read by the live export. After a promoted CI retrain the
+Metrics summary workflow regenerates and commits it (§14.8). A local
+regeneration (after a local world retrain, or after a failed workflow run
+whose artifact has expired) runs the `metrics` chain detached on a frozen
+copy of `data/world` plus a `git archive` of the code. The archive supplies
+`data/tier2`, which the priors read from `<output-dir>/tier2`, and the
+fixed copy stops a concurrent retrain from mixing model builds:
+
+```bash
+T=$(mktemp -d); mkdir -p "$T/code" "$T/data"
+git archive HEAD | tar -x -C "$T/code"
+cp -r data/world "$T/data/world"
+cp -r "$T/code/data/tier2" "$T/data/tier2"
+cd "$T/code"
+bash scripts/pipeline.sh metrics --all-region --version world --output-dir "$T/data"
+```
+
+Locally the chain takes about 30 minutes, of which the series driver takes
+about 23: its driver-local memo of the deterministic Stage-2 map model
+answers 1,908 of the 2,430 map queries of a run from cache. The chain is
+equivalent to these six driver commands, which can also be run one at a
+time from `$T/code` on the same frozen layout:
 
 ```bash
 T=$(mktemp -d)   # holds $T/code (git archive) and $T/data/world (cp -r)
@@ -4971,33 +5015,39 @@ committed summary into `predictions.json` without re-exporting.
 `summarize_metrics` refuses (`ValueError`) a summary whose optional
 `map_model_form` differs from the live `model_form.json` sidecar, and the
 export ships `metrics: {}` with a warning when the committed summary's
-`map_model_form` differs from the live sidecar. The world summary is not
-regenerated in CI: the full run takes 1–1.5 h (mostly the series harness) and
-a cheap subset would leave one summary describing two model builds under one
-`model_version`.
+`map_model_form` differs from the live sidecar. The frozen copy and the
+complete six-driver chain keep one summary from describing two model
+builds under one `model_version`.
 
-**Flat-prior scoring gap (task 161).** The per-map ordinal-temperature and
-series drivers above score the live model with flat priors (the four-way
-baseline and the ban and pick reports do not depend on the priors), while
-live serving and `check_model_promotion`
-use the in-corpus cold-start priors (§3.8), so the summary describes the
-live model's coefficients scored on flat-prior features. On the 197-map
-test split the flat-prior scoring is 0.000125 log loss and 0.000164 RPS
-higher than the in-corpus-prior scoring (mean LL 0.924909 vs 0.924784,
-mean RPS 0.731955 vs 0.731791); every row differs because the priors shift
-the Elo path for everyone. Making the metrics drivers prior-aware is a
-queued follow-up.
+**Prior-aware scoring (task 167).** On the model-form path (a
+`model_form.json` sidecar is present) the `ordinal_logit_temperature` arm
+of `drivers.evaluate` and `drivers.evaluate_series` score the live model
+with `drivers.cold_start_priors.in_corpus_initial_ratings_soft`, the
+mapping that training, serving and `check_model_promotion` use (§3.8).
+`--no-cold-start-prior` scores flat, and `--tier2-dir DIR` (default
+`<output-dir>/tier2`) locates the tier-2 tables. If the mapping cannot be
+built, the driver logs a WARNING and scores flat. Both reports carry
+`cold_start_priors: {applied, n_keys}` (15 keys for the live summary).
+`summarize_metrics` refuses (`ValueError`, nothing written) to combine a
+flat per-map report with a prior-aware series report or the reverse; when
+either report lacks the block, as a legacy report does, it logs one INFO
+line and skips that check. The four-way baseline and the ban and pick
+reports do not depend on the priors and are byte-identical under both
+regimes; the per-map contrast between the regimes is in §6.12. The series
+report's Bo5 group (9 series) scores slightly worse with the priors than
+flat (mean RPS 0.83547 against 0.83538); the summary and the site use only
+the Bo3 `two_stage` group.
 
-**Recurrence after a promoted CI retrain (task 161).**
-`model_provenance.json` stamps the `git rev-parse HEAD` SHA at training
-time (the `model_provenance` step of the `retrain` chain above), so after
-the first promoted CI retrain the summary's
-`model_version` differs again from the artifact's and the export WARNING
-returns until the summary is regenerated by hand. The site's methodology
-page renders the model-form design paragraph for a `map_model_form`
-summary and does not show the v1 mismatch note, so the displayed numbers
-stay visible but describe the earlier build. A scheduled re-summary or a
-model-form-level comparison is a queued follow-up.
+**Model version and recurrence.** `model_provenance.json` stamps the
+`git rev-parse HEAD` SHA at training time (the `model_provenance` step of
+the `retrain` chain above), so every promoted retrain gives the artifact a
+new `model_version`, and the export logs a WARNING while the committed
+summary's `model_version` differs from it. After a promoted CI retrain the
+Metrics summary workflow (§14.8) commits a summary for the new
+`model_version`, and the next committing refresh embeds it. Until then the
+site's methodology page renders the model-form design paragraph for a
+`map_model_form` summary and does not show the v1 mismatch note, so the
+displayed numbers stay visible but describe the earlier build.
 
 ### 14.8 Scheduled refresh workflow — live all-region job
 
@@ -5474,7 +5524,13 @@ The steps and gates, in order:
     `retrain-rejected: predictions <generated_at> (<status>)` when an
     added/modified `promotion_rejected.json` is staged, otherwise
     `refresh: predictions <generated_at> (<status>)`, then pushes with
-    the 3-attempt rebase retry.
+    the 3-attempt rebase retry. It also writes `retrained=true` when
+    `model_provenance.json` was staged (a promoted retrain) and
+    `retrained=false` otherwise. Only when the step succeeds with
+    `committed == 'true'` and `retrained == 'true'` does the next step
+    upload `data/world/` as the `world-eval-inputs` artifact (7-day
+    retention, `continue-on-error`), the input of the Metrics summary
+    workflow below.
 11. **refresh-stamp / refresh-stamp-save** — write
     `.refresh-stamp/last_attempt.json` (`if: always()` when an attempt
     start exists, `continue-on-error`) and save it to the Actions cache
@@ -5643,7 +5699,77 @@ under `data/world/` (the `.gitignore` negations make them addable; the root
 registry file is not ignored), and nothing else. The frontend build gate reads
 the fresh artifact through `build:live`'s `PRESENTATION_ARTIFACT_PATH`, not by
 overwriting a committed placeholder; the deploy reads the same path (see
-§14.9).
+§14.9). `data/world/metrics_summary.json` is committed only by the
+separate Metrics summary workflow (below), never by this workflow.
+
+#### Metrics summary workflow (task 167)
+
+`.github/workflows/metrics.yml` (`Metrics summary`) keeps the committed
+`data/world/metrics_summary.json` in step with the served model. Its only
+trigger is `workflow_run` of `Refresh` with type `completed`; its
+permissions are `contents: write` and `actions: read`. It runs separately
+from Refresh, so it never delays or blocks a live refresh, and it has two
+jobs.
+
+- **find** runs only when the source run's `head_branch` is `master` and
+  its display title does not start with `Refresh: cadence`. Its first
+  step asks the GitHub API whether the source run holds an unexpired
+  `world-eval-inputs` artifact and outputs `present=true|false`; with
+  none, the step summary reads `no promoted retrain in run <id>; nothing
+  to do`. The artifact is the promotion signal, so the source run's
+  conclusion is deliberately not checked: a promoted retrain that was
+  committed and uploaded still gets its summary when a later deploy-hook
+  or notify step fails the Refresh run. The job has no concurrency group
+  and is `continue-on-error`; if it fails, its `report-find-failure` step
+  emits a `::warning::` and a step-summary line.
+- **summarize** has `needs: find`, runs only when `present == 'true'`,
+  and holds the concurrency group `metrics-summary`
+  (`cancel-in-progress: false`), so runs without a promoted retrain never
+  enter the group or displace a pending promoted one. The job has
+  `timeout-minutes: 180` and `continue-on-error: true`. It checks out
+  `master`, installs Python 3.10 and the requirements, downloads the
+  artifact, and runs:
+  1. **stage** — copies each artifact file whose `data/world/` path is
+     untracked (the gitignored tables and inputs) into place. A tracked
+     file is compared with `cmp` and never overwritten (the artifact's
+     `metrics_summary.json` is ignored); any difference means a newer
+     model is on `master`, and the run stops as superseded, leaving the
+     summary to that model's own run. The run also stops when the
+     summary's `model_version` already equals the `git_sha` in
+     `model_provenance.json`. Later steps run only when the step outputs
+     `proceed=true`.
+  2. **trainset** — `check_training_set check` must exit `10`: the
+     staged tables hold no completed match beyond the stamped training
+     set.
+  3. **metrics** — `bash scripts/pipeline.sh metrics --all-region
+     --version "$DATASET_VERSION"` (§14.7), with a 150-minute step
+     timeout.
+  4. **guard** — fails unless `data/world/metrics_summary.json` is the
+     only tracked file that changed.
+  5. **commit** — commits that file as `metrics: summary for <sha12>
+     (<summarized_at>)`, then, up to 3 times, runs `git pull --rebase
+     origin master`, compares `model_provenance.json` with the artifact's
+     copy (a newer model on `master` skips the push with a
+     `::warning::`), and pushes.
+  6. **report-failure** — on any failure, emits a `::warning::` and a
+     step-summary line pointing to a re-run or the §14.7 runbook.
+
+**Security.** Refresh has no `pull_request` trigger and `find` requires
+`head_branch == 'master'`, so no fork or pull-request run can supply the
+artifact. Artifact files are treated as data: untracked inputs are
+copied, tracked files are only compared, and all code comes from the
+`master` checkout. No `${{ }}` expression appears in a `run:` body; event
+data, step outputs and the token reach shell steps only through `env:`.
+
+**Consequences.** A metrics commit is a bot push to `master`, so Vercel
+deploys it like any bot commit (§14.9): each promoted retrain adds one
+deploy whose predictions are unchanged. The next committing Refresh
+embeds the new summary, because the changed `metrics` object defeats
+`check_artifact_noop`, and its export logs no `metrics_summary` WARNING.
+The Refresh upload step and both metrics jobs are `continue-on-error`,
+so a metrics failure never alters the live refresh. A failed run can be
+re-run from the Actions UI while the artifact exists (7 days); after
+that, the §14.7 runbook regenerates the summary.
 
 ### 14.8a Event discovery and tracking (P36)
 
@@ -5880,9 +6006,11 @@ the raw ordinal path. The report gains the additive
 `training_set.json`, the optional
 `model_form_bootstrap_replicates.json` (only after the coverage gate
 passed; `.gitignore` negates `!data/*/model_form_bootstrap_replicates.json`)
-and, on a rejection, `promotion_rejected.json`. The live refresh job
-exports `data/v1/predictions.json` and appends `data/v1/forecast_log.jsonl`
-from these models; no v1 model file is retrained by the schedule.
+and, on a rejection, `promotion_rejected.json`. The Metrics summary
+workflow (§14.8), not the refresh job, commits `metrics_summary.json`.
+The live refresh job exports `data/v1/predictions.json` and appends
+`data/v1/forecast_log.jsonl` from these models; no v1 model file is
+retrained by the schedule.
 
 **One-time live-switch gate (P38 D8).**
 `python -m drivers.check_live_switch --output-dir data --baseline v1
@@ -6141,19 +6269,19 @@ active task, and each task owns a directory carrying its checklist and, where
 review found problems, its findings. The review phase re-runs the test suite
 itself rather than trusting an earlier phase's self-reported result.
 
-As of 2026-12-25 (counted from the local task log and the repository):
+As of 2026-12-27 (counted from the local task log and the repository):
 
 | Metric | Value |
 |---|---|
-| Tasks completed | 162 |
-| Reviews returning findings, requiring a fix pass | 91 |
+| Tasks completed | 167 |
+| Reviews returning findings, requiring a fix pass | 95 |
 | Fix passes ending blocked | **0** |
-| Commits | about 840 |
-| Tracked Python files / lines, including tests | 290 / about 246,000 |
-| Python tests | 3,626 fast, plus 41 slow real-data tests |
+| Commits | about 870 |
+| Tracked Python files / lines, including tests | 294 / about 257,000 |
+| Python tests | 3,755 fast, plus 41 slow real-data tests |
 | Frontend tests | 569 across 65 files |
 
-Review returned findings 91 times across 162 tasks, which is the point of
+Review returned findings 95 times across 167 tasks, which is the point of
 separating the roles. Every function, method and class carries a
 docstring stating what each parameter is, what is returned, what the code
 actually does, and every exception it can raise, including ones propagated from
