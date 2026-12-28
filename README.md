@@ -4996,7 +4996,8 @@ Locally the chain takes about 30 minutes, of which the series driver takes
 about 23: its driver-local memo of the deterministic Stage-2 map model
 answers 1,908 of the 2,430 map queries of a run from cache. The chain is
 equivalent to these six driver commands, which can also be run one at a
-time from `$T/code` on the same frozen layout:
+time from `$T/code` on the same frozen layout, keeping the `$T` from the
+setup above (the block's first line only records that layout):
 
 ```bash
 T=$(mktemp -d)   # holds $T/code (git archive) and $T/data/world (cp -r)
@@ -5008,8 +5009,8 @@ python -m drivers.evaluate_series --version world --output-dir "$T/data"
 python -m drivers.summarize_metrics --version world --output-dir "$T/data"
 ```
 
-Copy the resulting `metrics_summary.json` into `data/world/` and commit
-`data/world/metrics_summary.json`.
+Copy the resulting `$T/data/world/metrics_summary.json` into the
+repository's `data/world/` and commit `data/world/metrics_summary.json`.
 `python -m drivers.rebrand_artifact --tables-dir data --metrics` re-embeds the
 committed summary into `predictions.json` without re-exporting.
 `summarize_metrics` refuses (`ValueError`) a summary whose optional
@@ -5744,8 +5745,8 @@ jobs.
   3. **metrics** — `bash scripts/pipeline.sh metrics --all-region
      --version "$DATASET_VERSION"` (§14.7), with a 150-minute step
      timeout.
-  4. **guard** — fails unless `data/world/metrics_summary.json` is the
-     only tracked file that changed.
+  4. **guard** — fails if any tracked file other than
+     `data/world/metrics_summary.json` changed.
   5. **commit** — commits that file as `metrics: summary for <sha12>
      (<summarized_at>)`, then, up to 3 times, runs `git pull --rebase
      origin master`, compares `model_provenance.json` with the artifact's
@@ -5761,9 +5762,10 @@ copied, tracked files are only compared, and all code comes from the
 `master` checkout. No `${{ }}` expression appears in a `run:` body; event
 data, step outputs and the token reach shell steps only through `env:`.
 
-**Consequences.** A metrics commit is a bot push to `master`, so Vercel
-deploys it like any bot commit (§14.9): each promoted retrain adds one
-deploy whose predictions are unchanged. The next committing Refresh
+**Consequences.** A metrics commit is a bot push to `master`. Where bot
+commits auto-deploy (§14.9), each promoted retrain adds one deploy whose
+predictions are unchanged; otherwise the commit deploys nothing, since the
+workflow has no deploy-hook step. The next committing Refresh
 embeds the new summary, because the changed `metrics` object defeats
 `check_artifact_noop`, and its export logs no `metrics_summary` WARNING.
 The Refresh upload step and both metrics jobs are `continue-on-error`,
