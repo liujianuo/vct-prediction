@@ -57,6 +57,20 @@
       "status": "ok",
       "tag": "NS"
     },
+    "1119": {
+      "attempts": 1,
+      "chromatic_fraction": 1.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/1119.png",
+      "logo_sha256": "4c4858c5f9cb4024824acfb4571cdd7bfaab89e7ae7622238c577e9d70bf2314",
+      "logo_source_url": "https://owcdn.net/img/6549c2b905061.png",
+      "name": "All Gamers",
+      "primary": "#da251c",
+      "secondary": null,
+      "status": "ok",
+      "tag": "AG"
+    },
     "1120": {
       "attempts": 1,
       "chromatic_fraction": 0.0,
@@ -85,6 +99,20 @@
       "status": "ok",
       "tag": "FUT"
     },
+    "11981": {
+      "attempts": 1,
+      "chromatic_fraction": 1.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/11981.png",
+      "logo_sha256": "80c60a61b8234cf5cff78bb586885310a74047c592518dd4d5f4136a861191ea",
+      "logo_source_url": "https://owcdn.net/img/642233fc01f26.png",
+      "name": "Dragon Ranger Gaming",
+      "primary": "#2e60f9",
+      "secondary": "#76f35d",
+      "status": "ok",
+      "tag": "DRG"
+    },
     "120": {
       "attempts": 1,
       "chromatic_fraction": 0.579,
@@ -98,6 +126,62 @@
       "secondary": null,
       "status": "ok",
       "tag": "100T"
+    },
+    "12010": {
+      "attempts": 1,
+      "chromatic_fraction": 1.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/12010.png",
+      "logo_sha256": "09d1b65a64aa1895c3985998700b2b9e8a54448907e7f4a5be24dda12e60bdd8",
+      "logo_source_url": "https://owcdn.net/img/63f25d72216c1.png",
+      "name": "Bilibili Gaming",
+      "primary": "#36d0f4",
+      "secondary": "#fa7298",
+      "status": "ok",
+      "tag": "BLG"
+    },
+    "12064": {
+      "attempts": 1,
+      "chromatic_fraction": 1.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/12064.png",
+      "logo_sha256": "e01958f1419d65e780d58f20959c9f556a9bf6b1024b8decfb0c4b7aa09c0bb6",
+      "logo_source_url": "https://owcdn.net/img/6404c0174250b.png",
+      "name": "Nova Esports",
+      "primary": "#a656bc",
+      "secondary": null,
+      "status": "ok",
+      "tag": "NOVA"
+    },
+    "1224": {
+      "attempts": 1,
+      "chromatic_fraction": 0.629,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/1224.png",
+      "logo_sha256": "fef17f04815f6002d437c5656bb4f502a872599708dd4d42ff4630e8adff2495",
+      "logo_source_url": "https://owcdn.net/img/62232bd14e5d7.png",
+      "name": "Weibo Gaming",
+      "primary": "#e6162d",
+      "secondary": "#ff9a33",
+      "status": "ok",
+      "tag": "WBG"
+    },
+    "12685": {
+      "attempts": 1,
+      "chromatic_fraction": 1.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/12685.png",
+      "logo_sha256": "0115d1d79fa0bb7468d963677e57b2b08de55398c2d09a86712ddd5e1715791f",
+      "logo_source_url": "https://owcdn.net/img/6433a2cc3ae72.png",
+      "name": "Trace Esports",
+      "primary": "#40446b",
+      "secondary": "#f7bd36",
+      "status": "ok",
+      "tag": "TE"
     },
     "12694": {
       "attempts": 1,
@@ -225,6 +309,20 @@
       "status": "ok",
       "tag": "QTD"
     },
+    "19531": {
+      "attempts": 1,
+      "chromatic_fraction": 0.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/19531.png",
+      "logo_sha256": "2d5ae98d5018b0b020d2ffac563a5e374cd6997058dad6609f380fdaa047938e",
+      "logo_source_url": "https://owcdn.net/img/68ecda499e5e2.png",
+      "name": "Any Questions Gaming",
+      "primary": null,
+      "secondary": null,
+      "status": "ok",
+      "tag": "AQ"
+    },
     "2": {
       "attempts": 1,
       "chromatic_fraction": 1.0,
@@ -252,6 +350,20 @@
       "secondary": null,
       "status": "ok",
       "tag": "VIT"
+    },
+    "20603": {
+      "attempts": 1,
+      "chromatic_fraction": 0.0,
+      "last_attempt_at": "2026-12-30T15:39:34",
+      "last_error": null,
+      "logo_path": "logos/20603.png",
+      "logo_sha256": "c133297e2137805800ee7081e30836c783894defe1e3cab18ff848ce74da9022",
+      "logo_source_url": "https://owcdn.net/img/6a70722c7c24b.png",
+      "name": "A Team",
+      "primary": null,
+      "secondary": null,
+      "status": "ok",
+      "tag": "AT"
     },
     "23069": {
       "attempts": 1,
