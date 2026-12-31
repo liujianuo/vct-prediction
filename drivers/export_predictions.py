@@ -379,6 +379,22 @@ never written into the artifact (§8):
   programming errors still propagate. The summary line appends
   ``branded_teams`` / ``neutral_teams`` / ``colour_clashes`` after the
   existing fields (D22-style append-only).
+- **D39.** Identity-key veto remap (task 169 hotfix): the predictor
+  maps each fixture side's page id to its identity feature key
+  (``drivers/identity_keys.py``), so veto actions can carry keys
+  containing ``@`` (a multi-identity page such as Trace's page 12685,
+  or a rebrand identity spanning two pages). Before reshaping,
+  :func:`export_fixtures` recomputes the key the predictor used for
+  each side from the same inputs (the raw matches table and identities
+  lookup via :func:`_fixture_key_to_page`, plus the applicable
+  pre-debut overrides) and remaps every veto action team back to the
+  fixture's page id (:func:`_remap_result_veto_teams`). Two sides
+  resolving to the same key while their pages differ raise a
+  per-fixture ``ValueError`` (the fixture is excluded, never shipped);
+  as a last-resort defensive fallback a key whose ``@`` prefix is one
+  of the fixture's two page ids is mapped to that page with one
+  WARNING per fixture and key. When the identities table is missing
+  the legacy pre-debut-only remap is used.
 """
 
 from __future__ import annotations
@@ -1474,46 +1490,68 @@ def fixture_map_pool(spec: FixtureSpec, era_config: Config) -> list[str]:
 def _remap_result_veto_teams(
     result: predict.PredictionResult,
     key_to_page: Mapping[str, str],
+    *,
+    side_pages: Sequence[str] = (),
+    match_id: str | None = None,
 ) -> predict.PredictionResult:
-    """Rewrite veto-step keys back to fixture page ids (M55a).
+    """Rewrite veto-step keys back to fixture page ids (M55a/task 169).
 
     The predictor maps a fixture side's page id to its identity feature
-    key before simulating the veto, so with a pre-debut override the
-    returned veto actions carry the override key (``<page>@predebut``
-    or a carried-over identity key) rather than the fixture's stable
-    page id. This walks the greedy sequence and every ranked entry's
-    fixed sequence and replaces any acting team present in
-    ``key_to_page`` with its page id, leaving the decider
-    (``team is None``) and all other fields untouched.
+    key before simulating the veto, so veto actions can carry an
+    override key (``<page>@predebut``) or an ordinary identity key
+    containing ``@`` rather than the fixture's stable page id. This
+    walks the greedy sequence and every ranked entry's fixed sequence
+    and replaces any acting team present in ``key_to_page`` with its
+    page id, leaving the decider (``team is None``) and all other
+    fields untouched.
+
+    Task 169's defensive fallback (D4) runs only *after* the exact
+    remap: any non-decider team that is neither in ``key_to_page`` nor
+    one of ``side_pages``, contains ``@``, and whose prefix before the
+    first ``@`` equals one of ``side_pages`` is mapped to that page id
+    and logs one WARNING per fixture and key. A key whose prefix
+    matches neither side is left untouched, so the fallback is not a
+    blanket catch and reshape still fails loudly on it.
 
     Args:
         result: The predictor's
             :class:`drivers.predict.PredictionResult` for one fixture.
         key_to_page: A ``feature key -> page id`` mapping for the
-            fixture's overridden sides.
+            fixture's remapped sides.
+        side_pages: The fixture's two side page ids as strings
+            (keyword-only), used by the D4 fallback. Empty (the
+            default) disables the fallback.
+        match_id: The fixture's match id (keyword-only), used only to
+            name the fixture in the D4 fallback WARNING.
 
     Returns:
         A new :class:`drivers.predict.PredictionResult` with remapped
-        veto actions. With an empty mapping, ``result`` is returned
-        unchanged.
+        veto actions. With an empty ``key_to_page`` and empty
+        ``side_pages``, ``result`` is returned unchanged.
 
     Raises:
         AttributeError: If an action lacks a ``team`` attribute
             (propagated from the attribute access on a malformed
             action; the dataclasses always provide it).
     """
-    if not key_to_page:
+    if not key_to_page and not side_pages:
         return result
+
+    warned_keys: set[str] = set()
 
     def remap_action(action):
         """Return one veto action with its team key mapped to a page id.
+
+        Looks the acting team up in ``key_to_page`` first, then applies
+        the D4 ``'@'``-prefix fallback described on the outer function.
 
         Args:
             action: One veto step object carrying a ``team`` attribute.
 
         Returns:
-            The original action when its team is ``None`` or not in
-            ``key_to_page``, otherwise a copy with the mapped page id.
+            The original action when its team is ``None``, already a
+            side page id, or not remappable; otherwise a copy with the
+            mapped page id.
 
         Raises:
             AttributeError: If ``action`` lacks a ``team`` attribute.
@@ -1522,9 +1560,25 @@ def _remap_result_veto_teams(
         if team is None:
             return action
         page = key_to_page.get(team)
-        if page is None or page == team:
+        if page is not None:
+            if page == team:
+                return action
+            return replace(action, team=page)
+        if team in side_pages or "@" not in team:
             return action
-        return replace(action, team=page)
+        prefix = team.split("@", 1)[0]
+        if prefix not in side_pages:
+            return action
+        if team not in warned_keys:
+            warned_keys.add(team)
+            logger.warning(
+                "fixture %s: veto team key %r missing from the identity "
+                "remap; falling back to page id %s from its '@' prefix",
+                match_id,
+                team,
+                prefix,
+            )
+        return replace(action, team=prefix)
 
     def remap_actions(actions):
         """Return a tuple of veto actions with teams remapped.
@@ -1534,7 +1588,7 @@ def _remap_result_veto_teams(
 
         Returns:
             A tuple of actions with each non-decider ``team`` mapped
-            through ``key_to_page``.
+            through ``key_to_page`` (or the D4 fallback).
 
         Raises:
             AttributeError: Propagated from :func:`remap_action` for a
@@ -1561,6 +1615,144 @@ def _remap_result_veto_teams(
     )
 
 
+def _fixture_key_to_page(
+    spec: FixtureSpec,
+    *,
+    as_of_iso: str,
+    page_key_lookup: Mapping[str, list] | None,
+    pre_debut_overrides: Mapping[str, str] | None,
+) -> dict[str, str]:
+    """Map a fixture's predictor identity feature keys to page ids (169).
+
+    The predictor maps each fixture side's page id to its identity
+    feature key (:func:`drivers.identity_keys.feature_key_for_page`,
+    with the applicable pre-debut overrides) before simulating the veto,
+    so a side whose page hosts several identities, or a rebrand
+    identity spanning two pages, carries a key containing ``@``. This
+    recomputes the exact key the predictor used for each side from the
+    same inputs and returns only the sides whose key differs from their
+    page id.
+
+    When ``page_key_lookup`` is ``None`` (the identities table is
+    missing or unreadable) the legacy M55a behaviour is kept: only the
+    pre-debut override keys are mapped back to their side page ids.
+
+    Args:
+        spec: The :class:`FixtureSpec` whose two side page ids are
+            mapped.
+        as_of_iso: The shared as-of ISO string passed unchanged to
+            every ``predictor.predict`` call (keyword-only).
+        page_key_lookup: The page-key history lookup built from the
+            raw matches table and the identities table, or ``None``
+            for the legacy override-only mapping (keyword-only).
+        pre_debut_overrides: The applicable M55a ``page_id -> override
+            key`` mapping, or ``None`` (keyword-only).
+
+    Returns:
+        A ``feature key -> page id`` dict holding one entry per side
+        whose key differs from its page id (empty when both sides use
+        their page id).
+
+    Raises:
+        ValueError: If both sides resolve to the same feature key while
+            their page ids differ (the predictor simulated a team
+            against itself), or if ``as_of_iso`` is unparseable (from
+            :func:`drivers.identity_keys.feature_key_for_page`).
+    """
+    if page_key_lookup is None:
+        out: dict[str, str] = {}
+        if pre_debut_overrides:
+            for team_id in (spec.team_a_id, spec.team_b_id):
+                override_key = pre_debut_overrides.get(str(team_id))
+                if override_key is not None:
+                    out[override_key] = team_id
+        return out
+    pre = dict(pre_debut_overrides) if pre_debut_overrides else None
+    key_a = identity_keys.feature_key_for_page(
+        str(spec.team_a_id), as_of_iso, page_key_lookup, pre_debut=pre
+    )
+    key_b = identity_keys.feature_key_for_page(
+        str(spec.team_b_id), as_of_iso, page_key_lookup, pre_debut=pre
+    )
+    if key_a == key_b and str(spec.team_a_id) != str(spec.team_b_id):
+        raise ValueError(
+            f"fixture {spec.match_id}: both sides map to "
+            f"feature key {key_a!r}"
+        )
+    out = {}
+    for page, key in (
+        (spec.team_a_id, key_a),
+        (spec.team_b_id, key_b),
+    ):
+        if key != str(page):
+            out[key] = page
+    return out
+
+
+def _load_page_key_lookup_soft(
+    matches_df, output_dir: Path, version: str
+) -> dict[str, list] | None:
+    """Build the page-key lookup for the veto remap, fail-soft (169).
+
+    Loads the dataset's ``team_identities.parquet`` and builds the same
+    page-key history lookup the predictor uses
+    (:func:`drivers.identity_keys.build_page_key_lookup` over the raw
+    matches table) so :func:`_fixture_key_to_page` can recompute each
+    side's identity feature key. Failures never abort an export: a
+    missing identities table logs INFO and returns ``None`` (the legacy
+    pre-debut-only remap), while an unreadable or malformed table logs
+    WARNING and returns ``None``.
+
+    Args:
+        matches_df: The raw ``matches`` table already loaded by the
+            export (page-id keyed).
+        output_dir: The export ``--output-dir``.
+        version: The export ``--version`` dataset subdirectory.
+
+    Returns:
+        The ``page id -> sorted (date, match_id, key) history`` lookup,
+        or ``None`` when it cannot be built.
+
+    Raises:
+        Nothing: Every table-loading or lookup-building failure is
+            caught, logged and turned into ``None``.
+    """
+    try:
+        identities_df = evaluate.load_identities_table(
+            output_dir, version
+        )
+    except FileNotFoundError:
+        logger.info(
+            "team_identities.parquet missing for %s/%s; veto identity "
+            "remap limited to pre-debut overrides",
+            output_dir,
+            version,
+        )
+        return None
+    except (OSError, KeyError, ValueError) as exc:
+        logger.warning(
+            "could not load team_identities.parquet for %s/%s (%s); "
+            "veto identity remap limited to pre-debut overrides",
+            output_dir,
+            version,
+            exc,
+        )
+        return None
+    try:
+        return identity_keys.build_page_key_lookup(
+            matches_df, identities_df
+        )
+    except (KeyError, ValueError) as exc:
+        logger.warning(
+            "could not build the page-key lookup for %s/%s (%s); "
+            "veto identity remap limited to pre-debut overrides",
+            output_dir,
+            version,
+            exc,
+        )
+        return None
+
+
 def export_fixtures(
     predictor,
     specs: Sequence[FixtureSpec],
@@ -1574,6 +1766,7 @@ def export_fixtures(
     counts: dict | None = None,
     era_config: Config | None = None,
     pre_debut_overrides: Mapping[str, str] | None = None,
+    page_key_lookup: Mapping[str, list] | None = None,
 ) -> tuple[list[contract.Fixture], int, bool]:
     """Run the per-fixture predict → derive → reshape → assemble loop.
 
@@ -1600,12 +1793,18 @@ def export_fixtures(
     pending-placeholder path; M47.1d passes the optional
     ``series_stage`` so a Bo5 Grand Final uses the A A A B A B actor
     order. After the loop one INFO line logs the count of fixtures per
-    era name (``"fixture map-pool eras: {'<era>': <n>}"``). With
-    ``pre_debut_overrides`` (M55a), each fixture's applied page→override
-    key mapping is inverted for its two sides and the predictor
-    result's veto actions have those keys mapped back to the side page
-    ids (:func:`_remap_result_veto_teams`) before :func:`build_fixture`,
-    so every wire veto action carries a stable fixture page id. It
+    era name (``"fixture map-pool eras: {'<era>': <n>}"``). Every
+    fixture side whose predictor identity feature key differs from its
+    page id — an ordinary multi-identity or rebrand key when
+    ``page_key_lookup`` is given, or a pre-debut override key in the
+    legacy override-only fallback when it is ``None`` — is mapped back
+    to the side page id (:func:`_fixture_key_to_page`), with one INFO
+    line per remapped key (``"fixture %s identity key remap: page=%s
+    key=%s"``), and the predictor result's veto actions have those keys
+    mapped back before :func:`build_fixture`
+    (:func:`_remap_result_veto_teams`, plus its D4 ``@``-prefix
+    defensive WARNING fallback), so every wire veto action carries a
+    stable fixture page id. It
     assembles the fixture via
     :func:`build_fixture`, and ORs the fixture's overall ``per_map``
     intervals into the running ``intervals_present`` bool (D12). One
@@ -1665,11 +1864,19 @@ def export_fixtures(
             fatal before any fixture.
         pre_debut_overrides: Optional M55a ``page_id -> override key``
             mapping of entries that apply to this export
-            (keyword-only). For each fixture, keys belonging to its
-            two sides are mapped back to the side page id in every
-            veto action before reshaping, so wire veto actions carry
-            stable fixture page ids. ``None`` (the default) leaves
-            actions untouched.
+            (keyword-only). Passed to
+            :func:`_fixture_key_to_page` so a pre-debut override key is
+            mapped back to its side page id in every veto action before
+            reshaping; also the whole remap in the legacy fallback when
+            ``page_key_lookup`` is ``None``. ``None`` (the default)
+            means no overrides.
+        page_key_lookup: Optional page-key history lookup from
+            :func:`_load_page_key_lookup_soft` (keyword-only). When
+            given, each fixture side's identity feature key is
+            recomputed with the predictor's inputs and every key that
+            differs from its page id is mapped back in every veto
+            action; ``None`` (the default) keeps the legacy
+            override-only mapping.
 
     Returns:
         A ``(fixtures, failures, intervals_present)`` tuple: the
@@ -1681,6 +1888,10 @@ def export_fixtures(
     Raises:
         ValueError: If ``unknown_team_policy`` is not one of
             :data:`UNKNOWN_TEAM_POLICIES` (raised before the loop).
+            The per-fixture D3 ``ValueError`` from
+            :func:`_fixture_key_to_page` (both sides resolving to the
+            same feature key while their page ids differ) is caught by
+            :data:`PER_FIXTURE_ERRORS` and counted as a failure.
         ConfigError: If ``era_config`` is ``None`` and loading the
             default ``config.json`` fails, or if a fixture's scheduled
             date has no covering era (the per-fixture case is caught
@@ -1761,14 +1972,23 @@ def export_fixtures(
                 series_stage=spec.series_stage,
             )
             predict_elapsed = time.perf_counter() - predict_started
-            key_to_page: dict[str, str] = {}
-            if pre_debut_overrides:
-                for team_id in (spec.team_a_id, spec.team_b_id):
-                    override_key = pre_debut_overrides.get(str(team_id))
-                    if override_key is not None:
-                        key_to_page[override_key] = team_id
-            if key_to_page:
-                result = _remap_result_veto_teams(result, key_to_page)
+            key_to_page = _fixture_key_to_page(
+                spec,
+                as_of_iso=as_of_iso,
+                page_key_lookup=page_key_lookup,
+                pre_debut_overrides=pre_debut_overrides,
+            )
+            for key, page in key_to_page.items():
+                logger.info(
+                    "fixture %s identity key remap: page=%s key=%s",
+                    spec.match_id, page, key,
+                )
+            result = _remap_result_veto_teams(
+                result,
+                key_to_page,
+                side_pages=(str(spec.team_a_id), str(spec.team_b_id)),
+                match_id=spec.match_id,
+            )
             assemble_started = time.perf_counter()
             fixture = build_fixture(
                 result, spec, fixture_names, thresholds=thresholds
@@ -2747,11 +2967,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     backing_null=%d veto_low=%d veto_moderate=%d veto_high=%d``
     appended last of all, then M55a's
     ``pre_debut_continue=%d pre_debut_new=%d`` (fixture-side counts)
-    appended after the existing fields. The applicable pre-debut
-    overrides are also passed to :func:`export_fixtures`, which maps
-    each fixture's applied override keys back to its side page ids in
-    every veto action before reshaping, so wire ``team`` values stay
-    the fixture's stable page ids. The team-history lookup for
+    appended after the existing fields. The page-key lookup is built
+    fail-soft via :func:`_load_page_key_lookup_soft`; it and the
+    applicable pre-debut overrides are passed to :func:`export_fixtures`,
+    which remaps every veto action's identity feature key back to its
+    side page id before reshaping (D39, task 169), so wire ``team``
+    values stay the fixture's stable page ids. The team-history lookup for
     data backing is built fail-soft via :func:`make_team_history`
     after the event catalog.
 
@@ -2915,6 +3136,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         is_model_form=is_model_form,
     )
     team_names = reshape.build_team_name_map(matches_df)
+    page_key_lookup = _load_page_key_lookup_soft(
+        matches_df, output_dir, args.version
+    )
     pre_debut_applicable = _applicable_pre_debut_entries(
         pre_debut_entries, matches_df, output_dir, args.version
     )
@@ -3066,6 +3290,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         counts=counts,
         era_config=era_config,
         pre_debut_overrides=pre_debut_overrides,
+        page_key_lookup=page_key_lookup,
     )
 
     pre_debut_counts = {"continue": 0, "new": 0}
