@@ -550,7 +550,9 @@ def test_export_fixtures_unmatched_prefix_still_fails(caplog):
 
 
 # main() end to end: the written artifact carries page ids and names.
-def test_main_identity_key_remap_end_to_end(tmp_path, monkeypatch):
+def test_main_identity_key_remap_end_to_end(
+    tmp_path, monkeypatch, caplog
+):
     _write_identity_export_tables(tmp_path / "v1")
     fixtures_path = tmp_path / "fixtures.json"
     _write_json(
@@ -558,7 +560,14 @@ def test_main_identity_key_remap_end_to_end(tmp_path, monkeypatch):
     )
     stub = _StubPredictor(results=[_result_naming("100@m2", "400")])
     monkeypatch.setattr(ep.predict, "Predictor", stub)
-    ep.main(_identity_export_argv(tmp_path, fixtures_path))
+    with caplog.at_level(logging.INFO, logger=ep.logger.name):
+        ep.main(_identity_export_argv(tmp_path, fixtures_path))
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "fixture 9001 identity key remap: page=100 key=100@m2" in msg
+        for msg in messages
+    )
+    assert not any("falling back" in msg for msg in messages)
     artifact = json.loads(
         (tmp_path / "v1" / "predictions.json").read_text(
             encoding="utf-8"
@@ -611,7 +620,7 @@ def test_load_page_key_lookup_soft_missing_table_logs_info(
     reason="local data/world snapshot lacks required tables/artifacts "
     "or page 12685 does not host two identities",
 )
-def test_real_world_805806_exports_with_page_ids():
+def test_real_world_805806_exports_with_page_ids(caplog):
     predictor = predict.Predictor(_REPO_ROOT / "data", "world")
     spec = ep.parse_fixture_record(_RECORD_805806)
     matches_df = evaluate.load_matches_table(
@@ -622,14 +631,22 @@ def test_real_world_805806_exports_with_page_ids():
         matches_df, _REPO_ROOT / "data", "world"
     )
     assert lookup is not None
-    fixtures, failures, _present = ep.export_fixtures(
-        predictor,
-        [spec],
-        team_names,
-        as_of_iso="2026-12-31T12:00:00",
-        top_n=10,
-        page_key_lookup=lookup,
+    with caplog.at_level(logging.INFO, logger=ep.logger.name):
+        fixtures, failures, _present = ep.export_fixtures(
+            predictor,
+            [spec],
+            team_names,
+            as_of_iso="2026-12-31T12:00:00",
+            top_n=10,
+            page_key_lookup=lookup,
+        )
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "fixture 805806 identity key remap: page=12685 key=12685@"
+        in msg
+        for msg in messages
     )
+    assert not any("falling back" in msg for msg in messages)
     assert failures == 0
     assert len(fixtures) == 1
     fixture = fixtures[0]
