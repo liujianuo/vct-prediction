@@ -1714,8 +1714,16 @@ def _load_page_key_lookup_soft(
         or ``None`` when it cannot be built.
 
     Raises:
-        Nothing: Every table-loading or lookup-building failure is
-            caught, logged and turned into ``None``.
+        AssertionError: Propagated from
+            :func:`drivers.identity_keys.build_page_key_lookup` when
+            :func:`identity_feature_keys` detects an identity-key
+            collision. :class:`drivers.predict.Predictor` builds the
+            same lookup at construction time and would raise the same
+            error on the same table.
+        TypeError: Propagated from the same call when a table value
+            has an unexpected type (for example a non-numeric
+            ``side``). Predictor construction would also fail on the
+            same table.
     """
     try:
         identities_df = evaluate.load_identities_table(
