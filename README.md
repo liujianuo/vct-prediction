@@ -21,18 +21,19 @@ differences, and a one-parameter temperature. Stage 3 turns per-map
 probabilities into an exact scoreline distribution and averages it over
 vetoes. The architecture was developed on 98 matches of one league,
 where the four-way output cost nothing against a directly trained binary
-model. The live model is trained on all four 2026 leagues and three
-international events (502 matches, 1,268 maps). On a chronological
-held-out split of 197 maps it improves on a shrunk win-rate baseline in
-log loss (0.9248 against 0.9317) and ranked probability score (0.7318
-against 0.7428); at this sample size the differences are directional. A
-pre-registered research programme on a 2023–2026 corpus found that
-almost no multi-season signal improves the model, and that the
-multi-year analogue of the live form is too flat (calibration slope
-1.65, 95% CI [1.23, 2.07]). Two variants, one with an era-scoped map win
-rate and one with a weaker penalty and a late-fold temperature, run as
-shadows beside the live model. We report every existing evaluation of
-the three models. None has yet been scored on 2027 outcomes.
+model. The live model is built from all four 2026 leagues and three
+international events (502 matches, 1,268 maps, of which 1,071 form the
+training split). On a chronological held-out split of 197 maps it
+improves on a shrunk win-rate baseline in log loss (0.9248 against
+0.9317) and ranked probability score (0.7318 against 0.7428), as point
+estimates without a paired interval. A pre-registered research programme
+on a 2023–2026 corpus found that almost no multi-season signal improves
+the model, and that the multi-year analogue of the live form is too flat
+(calibration slope 1.65, 95% CI [1.23, 2.07]). Two variants, one with an
+era-scoped map win rate and one with a weaker penalty and a late-fold
+temperature, run as shadows beside the live model. We report every
+existing evaluation of the three models. None has yet been scored on
+2027 outcomes.
 
 ## 1. Introduction
 
@@ -76,13 +77,12 @@ The contributions are as follows.
   existing evaluation of each and a plain statement of what has not been
   measured (§6.4).
 
-The findings are modest: small, directional gains over simple
-baselines; almost no benefit from multi-season information; and
+The findings are modest: small gains over simple baselines, reported
+as point estimates; almost no benefit from multi-season information; and
 probabilities that are demonstrably too flat for the multi-year
 analogue, while the live model's calibration cannot be decided at its
-sample size. Section numbers prefixed TR refer to the archived technical
-report listed under Companion documents, which holds the long-form
-record of every study cited here.
+sample size. TR section numbers refer to the archived technical report
+(Companion documents), the long-form record of every study cited.
 
 ## 2. Background
 
@@ -208,10 +208,11 @@ Stage 3  exact recursion over (A wins, B wins, map index)
 Let *x* be the standardised feature vector of a map. Team features are
 A-minus-B differences, so one coefficient vector applies whichever team
 is listed first. With categories *Y* = 0 (A
-regulation) to 3 (B regulation), the served probabilities are
+regulation) to 3 (B regulation), the served cumulative probabilities
+are
 
 $$
-P(Y \le j \mid x) = \sigma\!\left(\theta_j + \frac{x^\top \beta}{T}\right),
+P(Y \le j - 1 \mid x) = \sigma\!\left(\theta_j + \frac{x^\top \beta}{T}\right),
 \qquad j = 1, 2, 3,
 $$
 
@@ -222,8 +223,10 @@ implemented in the repository. *T* is then fitted on out-of-fold rows:
 walk-forward folds inside the training window each predict the next
 block of matches, and *T* minimises the negative log-likelihood of those
 predictions over a grid from 0.05 to 20. *T* < 1 sharpens the fitted
-model and *T* > 1 flattens it. Thresholds are untouched, so the layer
-never changes which category or which side is favoured.
+model and *T* > 1 flattens it. Thresholds are not refitted, so the
+A-versus-B boundary θ₂ + *x*ᵀβ/*T* = 0 moves with *T* and can in
+principle flip a near-even map; on the development test split it
+changed no decision.
 
 ### 4.3 Features
 
@@ -239,11 +242,10 @@ for *w* successes in *n* trials shrunk towards a prior mean *p*₀ with
 strength *k*. Strengths are cross-validated where the data support it
 and fixed as named constants otherwise. For the map win rate, CV loss
 fell monotonically to the edge of the grid {1, …, 100} but was flat to
-within 0.01 between 10 and 100, and the served value is *k* = 10; the
-divergence is stated rather than hidden (TR §5.2). Missing values are
-neutralised per side before differencing: a side with no qualifying
-history contributes the estimator's prior value, never a partial
-difference against the other side.
+within 0.01 between 10 and 100, and the served value is *k* = 10
+(TR §5.2). Missing values are neutralised per side before differencing:
+a side with no qualifying history contributes the estimator's prior
+value, never a partial difference against the other side.
 
 **Table 2.** Features. All but rows 4 and 8, which describe the match,
 are A-minus-B differences.
@@ -259,7 +261,7 @@ are A-minus-B differences.
 | 7 | `h2h_win_rate_centered` | shrunk head-to-head rate (*k* = 20) |
 | 8 | `event_stage` | stage of the event |
 | 9 | `days_since_diff` | rest gap: 0 if either side is unseen, else each side capped at 30 days |
-| 10 | `roster_decay_diff` | roster-change flag with 14-day decay |
+| 10 | `roster_decay_diff` | roster-change flag with 14-day half-life |
 | 11 | `attack_side_win_rate_diff` | two-level shrunk attack-round win rate |
 | 12 | `signed_margin_diff` | shrunk mean signed round margin |
 | 13 | `first_blood_diff` | shrunk first-kill share |
@@ -352,9 +354,9 @@ computed, in the penalty and in the temperature procedure (Table 3).
 
 Both shadows are retrained in lock-step with the live model and scored on
 every pool map of every listed fixture from the same run; neither is
-served. The era_d00 temperature equals the live temperature to every
-stored digit, while its thresholds and coefficients differ slightly
-(Table 8).
+served. The era_d00 and live temperatures coincide because *T* is
+chosen from a fixed grid and the two fits are nearly identical; their
+thresholds and coefficients differ slightly (Table 8).
 
 **Table 3.** Model cards at the snapshot.
 
@@ -401,14 +403,17 @@ selected on 2026 data. All three use flat cold-start priors, so the
 research BASE is the live form's analogue on another corpus, not the
 served model.
 
-**Inference.** Every comparison is a paired match-cluster bootstrap
-[11]: matches are resampled with replacement, all maps of a match move
-together, the same draws apply to both arms, and Δ = candidate − reference
-is reported with a 95% percentile interval (10,000 draws, seed 2026
-unless stated). The standard error is derived from the interval as
-(high − low)/(2 · 1.959964). A negative Δ in a loss favours the
-candidate. We call a difference *directional* when its interval covers
-zero.
+**Inference.** Every interval comes from a paired match-cluster
+bootstrap [11]: matches are resampled with replacement, all maps of a
+match move together, the same draws apply to both arms, and Δ =
+candidate − reference is reported with a 95% percentile interval from
+10,000 draws, seeded at 2026 or a fixed offset from it, except for 2,000
+draws with other seeds in the `world2026` experiments (Table 4) and seed
+2036 for the pooled cold-side rows. Comparisons without an interval are
+reported as point estimates. The standard error is derived from the
+interval as (high − low)/(2 · 1.959964). A negative Δ in a loss favours
+the candidate. We call a difference *directional* when its interval
+covers zero.
 
 **Decision rules.** Within a pre-registered candidate family the
 *one-SE rule* selects the lowest-loss candidate only if it beats BASE by
@@ -455,11 +460,9 @@ region-strength feature (`m48_sep_wide`) cleared every pre-registered
 rule; residualised strength inputs and cross-region scale corrections did
 not. At scale the proportional-odds diagnostic found one sign-unstable
 feature whose instability was not material under bootstrap, and the
-granularity gate again passed. Training on all regions improved EMEA
-predictions against EMEA-only training. The live model then gained the
+granularity gate again passed, and training on all regions beat
+EMEA-only training on EMEA maps. The live model then gained the
 cold-start prior, a corrected rest-gap rule and cold-side imputation.
-The multi-season programme and the flatness studies produced the two
-shadows.
 
 **Table 4.** Development history. v1 rows use the 35-map development
 test split; later rows name their protocol.
@@ -473,10 +476,10 @@ test split; later rows name their protocol.
 | Round-level features | `v1`, 35 maps | 11 → 15 → 13 features, RPS | 0.7238 → 0.7175 → 0.7172; 15 tripped the diagnostic | 13 shipped |
 | Veto models | `v1`, 90 steps | conditional logit vs frequency baseline, cross-entropy | ban 1.3407 vs 1.6871; pick 1.4428 vs 2.6314 | learned models |
 | Series | `v1`, 15 series | veto-marginalised vs flat scoreline, log loss | 1.3429 vs 1.3660 | two-stage |
-| Temporal decay | `v2`, walk-forward | half-life grid vs no decay, pooled log loss | 730 days better by 0.00015, SE 0.00132 | no decay (one-SE) |
+| Temporal decay | `v2`, walk-forward | half-life grid vs no decay, mean fold log loss | 730 days better by 0.00015, SE 0.00132 | no decay (one-SE) |
 | Region offset | `world2026`, 119 cross-region maps | offset vs none, cross-region Δ log loss | −0.003868 [−0.007326, −0.000614] | offset kept |
 | Region strength | `world2026`, 119 cross-region maps | `m48_sep_wide` vs offset, Δ log loss | 0.9207 vs 0.9266, [−0.0109, −0.0013] | adopted |
-| Scale gate and scope | `world2026`, 1,080 maps | diagnostic, granularity gap; all-region vs EMEA-only Δ | 1 sign-unstable, not material; +0.00006; −0.0347 [−0.0659, −0.0061] | form confirmed |
+| Scale gate and scope | `world2026`, 1,080 maps; scope on 194 EMEA maps | diagnostic, granularity gap; all-region vs EMEA-only Δ | 1 sign-unstable, not material; +0.00006; −0.0347 [−0.0659, −0.0061] | form confirmed |
 | Live model | `world`, 197 maps | live vs four-way baseline, log loss | 0.9248 vs 0.9317 | served |
 | Research and flatness | `world_multi`, 2,376 maps | see Tables 6 and 9 | one candidate per study | two shadows |
 
@@ -485,15 +488,15 @@ test split; later rows name their protocol.
 Table 5 reports the served model on the 75 held-out matches. The map
 model improves on the four-way baseline by 0.0110 in RPS and 0.0069 in
 log loss, and its marginal accuracy is higher by 12 of 197 maps. The
-learned veto models beat the frequency baseline on every metric; at
-this scale the pick model also wins on top-1 accuracy, which it did not
-on the development corpus (0.367 against 0.400). The veto-marginalised
+learned veto models beat the frequency baseline on every metric; at this
+scale the pick model also wins on top-1 accuracy, which it did not on
+the development corpus (0.367 against 0.400). The veto-marginalised
 series predictor beats the flat scoreline classifier on all three
 metrics; its match-accuracy gain is 9 of 66 series, against a standard
 error of 0.058 for the two-stage accuracy. No paired interval was
-computed for these comparisons, so they are directional. The scores use
-the same in-corpus priors as serving; scoring the same coefficients with
-flat priors raises log loss by 0.000125.
+computed for these comparisons; they are reported as point estimates.
+The scores use the same in-corpus priors as serving; scoring the same
+coefficients with flat priors raises log loss by 0.000125.
 
 **Table 5.** Live model on the held-out split. Map and series rows give
 RPS, log loss and accuracy; veto rows give cross-entropy, top-1 and
@@ -528,12 +531,14 @@ rest-gap correction; the post-fix results are shown. Decay of old maps
 and every season-boundary Elo policy were worse than BASE in point loss.
 Roster churn, churn-scaled Elo and player-level form all kept BASE. The
 only selected candidate was era-scoped map shrinkage, era_d00, and its
-margin was under 1.5 standard errors. On the 2026 season holdout era_d00
-first passed the strict rule; after the rest-gap correction the
-descriptive re-run left both point estimates in its favour but the
-interval crossed zero, and the grade became `fail_inconclusive`. It was
-therefore not adopted but placed in a pre-registered prospective
-comparison.
+margin was under 1.5 standard errors. era_d00 then passed the strict
+rule on the pre-registered 2026 season holdout (walk-forward Δ
+−0.000726 [−0.001385, −0.000076]). After that pass it was placed in a
+pre-registered prospective comparison instead of being adopted. The
+later re-run after the rest-gap correction is descriptive, because 2026
+had already been spent: the log-loss and RPS point estimates still
+favoured era_d00, but the walk-forward interval crossed zero and the
+grade became `fail_inconclusive`.
 
 The cold-start work is the exception: it changed the live model. The
 player-based prior was adopted under a non-inferiority rule, and
@@ -548,7 +553,7 @@ loss; ± is one SE; post-fix runs where re-run.
 | Half-life decay (down-weight old maps?) | one-SE | 730 days: +0.000414 ± 0.000134 | BASE |
 | Season-boundary Elo (regress or boost?) | one-SE | `elo_r10`: +0.000118 ± 0.000039 | BASE |
 | Era-aware map shrinkage (discount old eras?) | one-SE | era_d00: −0.000201 ± 0.000139 [−0.000475, +0.000069] | era_d00 selected |
-| 2026 season holdout (does era_d00 transfer?) | strict | walk-forward −0.000629 ± 0.000349 [−0.001318, +0.000048] | `fail_inconclusive` |
+| 2026 season holdout (does era_d00 transfer?) | strict | walk-forward −0.000629 ± 0.000349 [−0.001318, +0.000048] | `fail_inconclusive` (original run: pass) |
 | Roster churn (off-season changes?) | one-SE | `churn_h060`: −0.000038 ± 0.000198 | BASE |
 | Churn-scaled Elo | one-SE | `churn_elo_r025`: +0.000115 ± 0.000041 | BASE |
 | Player continuity (player-level form?) | one-SE | `pc_all`: +0.000212 ± 0.000289 | BASE |
@@ -557,21 +562,20 @@ loss; ± is one SE; post-fix runs where re-run.
 | Cold-side imputation (propagate the prior?) | five criteria | pooled cold rows −0.006993 [−0.012216, −0.002476] | live |
 | L2 strength and training corpus (§7) | one-SE; four criteria | λ 10: −0.000194 ± 0.000278 | BASE |
 
-The rest-gap correction deserves a note. Before it, a side with no
-earlier match was given zero days of rest while the other side kept its
-real gap, so in the off-season a cold fixture produced values far
-outside the training range. At its retrain the corrected rule moved the
-live `days_since_diff` coefficient from +0.0335 to +0.0050. On the CV the
+Before the rest-gap correction, a side with no earlier match was given
+zero days of rest while the other side kept its real gap, so in the
+off-season a cold fixture produced values far outside the training
+range. At its retrain the corrected rule moved the live
+`days_since_diff` coefficient from +0.0335 to +0.0050. On the CV the
 fixed BASE improved by −0.000672 ± 0.000561, almost entirely on rows the
 fix did not touch, which points to a less distorted fit rather than
 better predictions on the affected rows. No family changed its verdict.
 
 ### 6.4 The three models side by side
 
-No held-out protocol has yet scored all three models on the same rows.
-Table 7 therefore collects, protocol by protocol, every evaluation that
-exists for each model. Its three columns answer different questions
-from different evidence, and cells are comparable only within a row.
+No held-out protocol has yet scored all three models on the same rows,
+so Table 7 collects, protocol by protocol, every evaluation that exists
+for each model; cells are comparable only within a row.
 
 **Table 7.** Evidence for the three models. Δ is model minus the row's
 reference (live, or the live-form analogue BASE), four-way log loss,
@@ -585,8 +589,10 @@ under that protocol.
 | `world` test split | slope [95% CI]; sharpness | 1.981 [0.577, 3.721]; 0.0393 | not evaluated | 1.820 [0.575, 3.300]; 0.0450 |
 | `world` out-of-fold calibration rows | NLL per row at T | 1.03634 (897 rows) | 1.03629 (897 rows) | 1.06148 (351 rows; not comparable) |
 | Decisive CV, 2,376 maps (BASE 1.023576) | Δ vs BASE | BASE is the analogue | −0.000201 ± 0.000139 [−0.000475, +0.000069] | −0.002677 ± 0.001940 [−0.006501, +0.001103] |
-| Decisive CV | slope [95% CI]; sharpness | 1.649 [1.230, 2.072]; 0.0393 | not evaluated | 1.013 [0.773, 1.266]; 0.0650 |
-| 2026 holdout, 1,588 maps (BASE 1.012144) | walk-forward Δ vs BASE | BASE is the analogue | −0.000629 ± 0.000349 [−0.001318, +0.000048] | not evaluated |
+| Decisive CV | slope [95% CI]; sharpness | BASE: 1.649 [1.230, 2.072]; 0.0393 | not evaluated | 1.013 [0.773, 1.266]; 0.0650 |
+| 2026 holdout re-run, 1,588 maps (BASE 1.012144) | walk-forward Δ vs BASE | BASE is the analogue | −0.000629 ± 0.000349 [−0.001318, +0.000048] | not evaluated |
+| 2026 holdout re-run, 1,588 maps (BASE 1.012546) | frozen-model Δ vs BASE | BASE is the analogue | −0.000705 ± 0.000273 [−0.001241, −0.000171] | not evaluated |
+| 2026 holdout re-run, tail from 2026-08-19, 256 maps (BASE 0.950079) | one-window Δ vs BASE | BASE is the analogue | +0.000734 ± 0.000939 [−0.001158, +0.002525] | not evaluated |
 | `t25_late`, 168 maps (BASE 1.077630) | Δ vs BASE | BASE is the analogue | not evaluated | +0.000094 ± 0.002438 [−0.004721, +0.004836] |
 | `t25_kickoff`, 235 maps (BASE 1.026150) | Δ vs BASE | BASE is the analogue | not evaluated | +0.003092 ± 0.002912 [−0.002655, +0.008759] |
 | `t26_kickoff`, 320 maps (BASE 1.030856) | Δ vs BASE | BASE is the analogue | not evaluated | **+0.007848 ± 0.003364 [+0.001400, +0.014585]** |
@@ -596,16 +602,20 @@ under that protocol.
 
 **Reading the rows.** The `world` test-split entry for l0p1_last2 comes
 from the calibration-procedure study, whose live-path cell fitted the
-same specification on the same 1,071 maps and reports the shadow's
-temperature to every stored digit (1.1177376). On those 197 maps the
+same specification on the same 1,071 maps: its coefficients and
+thresholds agree with the shadow's to floating-point precision, and its
+temperature is the same grid point (1.1177376). On those 197 maps the
 candidate is better by 0.0011 in log loss and 0.0025 in RPS, with an
 interval whose half-width is four times the point estimate; its slope
 estimate is closer to 1 and its sharpness higher, and the two slope
 intervals overlap almost entirely. era_d00 has never been scored on this
 split, because the served-model scorer does not apply an era-scoped map
 policy. Its evidence is the CV selection and the 2026 holdout, both on
-`world_multi` with flat priors, where it gained about 0.0002 and 0.0006
-nats with intervals that cross zero.
+`world_multi` with flat priors. It gained about 0.0002 nats on CV and
+0.0006 in the walk-forward holdout, both directional, and 0.0007 with a
+model frozen at the start of 2026, whose interval excludes zero. In the
+one-window tail from 2026-08-19, which nearly coincides with the live
+test period, it was worse by 0.0007, a directional difference.
 
 The out-of-fold calibration rows give a second, weaker comparison on the
 live corpus. Live and era_d00 share the same 897 rows, and era_d00's
@@ -635,9 +645,8 @@ indistinguishable from live: it changes P(A wins map) by 0.0011 on
 average and at most 0.0039. l0p1_last2 moves predictions by 0.0154 on
 average and at most 0.0507, and reverses the favourite on 16 of 112
 maps, while its mean sharpness is only slightly higher than live (0.0273
-against 0.0252). On this slate the live model's map-level sharpness is
-lower than on its test split (0.0393). These are descriptions of
-forecasts, not evidence of accuracy.
+against 0.0252). These are descriptions of forecasts, not evidence of
+accuracy.
 
 **Table 8.** Fitted coefficients on standardised features (latent scale,
 before the temperature), with the development model for reference.
@@ -767,11 +776,11 @@ through Kickoff 2027, and a shadow loss there would be unsurprising.
 
 ## 8. Limitations and negative results
 
-**Sample size.** The live test split has 197 maps and 66 series, and
-the scale-up decisions rested on 119 cross-region maps. Differences of
-the size reported in §6.2 are directional, and the live-like calibration
-slopes have intervals wider than 2. Every conclusion about the live model
-carries that qualification; 2027 results are the first true
+**Sample size.** The live test split has 197 maps and 66 series, and the
+scale-up decisions rested on 119 cross-region maps. Differences of the
+size reported in §6.2 carry no interval, and the live-like calibration
+slopes have intervals wider than 2. Every conclusion about the live
+model carries that qualification; 2027 results are the first true
 out-of-sample test, because the live form was selected on 2026 data.
 
 **Flat research priors.** All research protocols use flat cold-start
@@ -792,8 +801,9 @@ corrections, temporal decay, season-boundary Elo, roster churn,
 churn-scaled Elo and player continuity all failed their rules. The
 cross-region compression is real (cross-region calibration slope 3.226
 for the live form on `world2026`) but no correction cleared the bar. The
-one CV-selected candidate became inconclusive on the 2026 holdout, and
-the calibration-procedure candidate reversed at season openers.
+one CV-selected candidate passed the original 2026 holdout but was
+inconclusive in the descriptive re-run, and the calibration-procedure
+candidate reversed at season openers.
 
 **Other limitations.** The cross-validated map win-rate shrinkage is not
 the served value (§4.3). Region strength measures qualified teams only.
@@ -809,8 +819,8 @@ A three-stage model with an ordinal map outcome is a sound specification
 at this data scale: four-way output costs nothing, the veto models learn
 the expected adversarial behaviour, and the veto-aware series predictor
 beats a flat classifier. The gains over simple baselines are small and
-directional, the multi-season signals tested add almost nothing, and the
-model's compressed probabilities are too flat for its multi-year
+carry no interval, the multi-season signals tested add almost nothing,
+and the model's compressed probabilities are too flat for its multi-year
 analogue while their calibration for the live model is unresolved.
 
 Three prospective reads are pre-registered, and none computes a 2027
@@ -820,8 +830,9 @@ a negative log-loss Δ whose 99.8th bootstrap percentile is below zero
 and a non-positive RPS Δ; and on maps before 2027-09-01 from 2027-09-08,
 where a pass needs strict superiority and a non-positive RPS Δ. At an
 expected 1,100 final-look maps the pass probability is about 0.45 if
-the 2026 holdout effect is true and about 0.09 at the pooled CV-plus-
-holdout estimate, so a failure would mean "not adopted", not "harmful".
+the true Δ equals the original 2026 holdout point (−0.000726) and about
+0.09 at the pooled CV-plus-holdout estimate, so a failure would mean
+"not adopted", not "harmful".
 The calibration-procedure study reads its frozen Kickoff record in week
 one (PC-1, from 2027-01-16) and at the end of the Kickoff (PC-2, about
 mid-February 2027); under the BASE verdict both reads are descriptive
