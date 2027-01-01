@@ -12,9 +12,9 @@ thresholds a number:
   forecast's ``overall.veto_sensitivity.mean_band_width``.
 
 The thresholds are module constants derived from the live dataset (see
-``README.md`` and the P43/P44 plan). ``display_levels`` ships them in the
-artifact so the contract validator can check every level against its
-inputs.
+``docs/operations.md`` §14.5f and the P43/P44 plan). ``display_levels``
+ships them in the artifact so the contract validator can check every
+level against its inputs.
 
 This module imports nothing from ``presentation`` or any other project
 package, so :mod:`presentation.contract` can import it without creating

@@ -96,7 +96,7 @@
 # map-pool-drift issues (a human closes those after editing the 2027
 # era in config.json). robots exit 3 fails the job like any nonzero
 # code; scrape exit 5 (vlr.gg blocked or rate-limited) fails without
-# retry. Decisions are recorded in README 14.8/14.8b.
+# retry. Decisions are recorded in docs/operations.md §14.8/§14.8b.
 #
 # On a promoted-retrain commit only (the staged diff touches
 # data/<version>/model_provenance.json), the job also uploads the
@@ -110,7 +110,7 @@
 # methodology commits) and push; the next scheduled run uses the v1
 # chain and overwrites data/v1/predictions.json with
 # dataset_version "v1". Log entries written by world stay (append-only
-# provenance). See README 14.8b.
+# provenance). See docs/operations.md §14.8b.
 name: Refresh
 # P45: run name for log clarity (dispatch and schedule source per trigger).
 run-name: >-

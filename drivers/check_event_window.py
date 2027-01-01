@@ -70,7 +70,7 @@ _OK_EXIT = 0
 _CONFIG_ERROR_EXIT = 1
 _USAGE_EXIT = 2
 
-# The shipped defaults (documented in README §14.8).
+# The shipped defaults (documented in docs/operations.md §14.8).
 _DEFAULT_CRON_INTERVAL_HOURS = 6
 _DEFAULT_LEAD_HOURS = 6
 _DEFAULT_ACTIVE_LEAD_HOURS = 2

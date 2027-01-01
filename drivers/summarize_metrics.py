@@ -7,7 +7,8 @@ and writes the single committed ``metrics_summary.json`` that the export
 embeds as the artifact's ``metrics`` block. It is a *reader and writer
 of the committed summary*, never of the raw reports themselves: the raw
 reports stay gitignored, and this driver is the one hand-run step that
-curates them into the committed copy (README runbook).
+curates them into the committed copy (docs/operations.md §14.7
+runbook).
 
 Artifact written per run (scoped by dataset version):
 

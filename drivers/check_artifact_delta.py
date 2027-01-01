@@ -73,8 +73,9 @@ _ERROR_EXIT = 2
 _ARTIFACT_FILENAME = "predictions.json"
 _PROVENANCE_FILENAME = "model_provenance.json"
 
-# D6's pre-run defaults (documented in README §14.8). Chosen before any
-# real run, from EMEA's week-to-week cadence reasoning.
+# D6's pre-run defaults (documented in docs/operations.md §14.8).
+# Chosen before any real run, from EMEA's week-to-week cadence
+# reasoning.
 _DEFAULT_MAX_COUNT_CHANGE_FRACTION = 0.6
 _DEFAULT_MIN_COUNT_CHANGE_ABS = 4
 _DEFAULT_MIN_TEAM_JACCARD = 0.2

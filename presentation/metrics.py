@@ -18,10 +18,11 @@ values are copied, never recomputed (except the one SE):
 
 - ``per_map`` — the per-map head-to-head metrics. The model arm is
   ``ordinal_logit_temperature``, the arm the site actually serves (the
-  README's §6.2 table bolds the raw ``ordinal_logit`` arm, which is
-  about 0.0009 RPS better, but the methodology page must describe the
-  *deployed* model — and the interval-asymmetry story depends on that
-  choice). The baseline is ``four_way_baseline``.
+  ``docs/technical-report.md`` §6.2 table bolds the raw
+  ``ordinal_logit`` arm, which is about 0.0009 RPS better, but the
+  methodology page must describe the *deployed* model — and the
+  interval-asymmetry story depends on that choice). The baseline is
+  ``four_way_baseline``.
 - ``series`` — the series-level two-stage vs flat-baseline metrics,
   read from the **``Bo3`` group only** (v1's test split is all Bo3). A
   missing ``Bo3`` group raises ``KeyError``; there is no fallback to

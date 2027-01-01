@@ -239,5 +239,5 @@ jobs:
         id: report-failure
         if: failure()
         run: |
-          echo "::warning::metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the README §14.7 runbook)"
-          echo "metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the README §14.7 runbook)" >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the docs/operations.md §14.7 runbook)"
+          echo "metrics summary regeneration failed; the live refresh is unaffected and the export keeps logging the model_version WARNING until it is regenerated (re-run this workflow within 7 days, or run the docs/operations.md §14.7 runbook)" >> "$GITHUB_STEP_SUMMARY"
