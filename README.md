@@ -606,21 +606,22 @@ evaluation of that model exists under that protocol.
 
 **Reading the rows.** On the `world` test split each shadow is scored
 from its deployed artifacts, with its own map policy and temperature and
-the served in-corpus priors; the l0p1_last2 cells reproduce the
-calibration-procedure study's live-path cell exactly. l0p1_last2 is
-better by 0.0011 in log loss, with an interval whose half-width is four
-times the point estimate, by 0.0025 in RPS and by 0.0071 in series log
-loss, all directional, but its favourite differs from live's on 13 maps
-and its accuracy is lower by 5 of 197. Its slope estimate is closer to 1
-and its sharpness higher; the two slope intervals overlap almost
-entirely. era_d00 is worse by 0.0005 in log loss and 0.0007 in RPS,
-both directional, while its differences in binary log loss (+0.00055)
-and slope (−0.059) have intervals that exclude zero. Its favourite
-differs from live's on 3 maps, all won by live's favourite, so its
-accuracy is lower by 3 of 197; its series log loss is lower by 0.0002,
-directional, with equal series accuracy. These rows are descriptive,
-not an adoption test: the split was used in development, lies inside
-era_d00's 2026 holdout, and was already a study target for l0p1_last2.
+the served in-corpus priors; the l0p1_last2 loss, slope and sharpness
+figures reproduce the calibration-procedure study's live-path cell
+exactly. l0p1_last2 is better by 0.0011 in log loss (interval
+half-width four times the point estimate), by 0.0025 in RPS and by
+0.0071 in series log loss, all directional, but its favourite differs
+from live's on 13 maps and its accuracy is lower by 5 of 197. Its slope
+estimate is closer to 1 and its sharpness higher; the two slope
+intervals overlap almost entirely. era_d00 is worse by 0.0005 in log
+loss and 0.0007 in RPS, both directional, while its differences in
+binary log loss (+0.00055) and slope (−0.059, towards 1) have intervals
+that exclude zero. Its favourite differs from live's on 3 maps, all won
+by live's favourite, so its accuracy is lower by 3 of 197; its series
+log loss is lower by 0.0002, directional, with equal series accuracy.
+These rows are descriptive, not an adoption test: the split was used in
+development, lies inside era_d00's 2026 holdout, and was already a study
+target for l0p1_last2.
 era_d00's other evidence is the CV selection and the 2026 holdout, both
 on `world_multi` with flat priors. It gained about 0.0002 nats on CV and
 0.0006 in the walk-forward holdout, both directional, and 0.0007 with a
@@ -850,10 +851,10 @@ mid-February 2027); under the BASE verdict both reads are descriptive
 and carry no confirmation claim, as does the l0p1_last2 shadow read.
 
 On the 197-map `world` test split, scored descriptively for all three
-models (Table 7), both shadows' log-loss differences from live are
-directional. The live model would change only after a prospective pass
-under a pre-registered rule, followed by a retrain, the promotion gate
-and an explicit decision.
+models (Table 7), l0p1_last2's log loss is lower than live's and
+era_d00's higher, both directional. The live model would change only
+after a prospective pass under a pre-registered rule, followed by a
+retrain, the promotion gate and an explicit decision.
 
 ## References
 
