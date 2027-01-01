@@ -606,13 +606,13 @@ evaluation of that model exists under that protocol.
 
 **Reading the rows.** On the `world` test split each shadow is scored
 from its deployed artifacts, with its own map policy and temperature and
-the served in-corpus priors; the l0p1_last2 loss, slope and sharpness
-figures reproduce the calibration-procedure study's live-path cell
+the served in-corpus priors; the l0p1_last2 per-map loss, slope and
+sharpness figures reproduce the calibration-procedure study's live-path cell
 exactly. l0p1_last2 is better by 0.0011 in log loss (interval
 half-width four times the point estimate), by 0.0025 in RPS and by
 0.0071 in series log loss, all directional, but its favourite differs
-from live's on 13 maps and its accuracy is lower by 5 of 197. Its slope
-estimate is closer to 1 and its sharpness higher; the two slope
+from live's on 13 maps and its accuracy is lower by 5 of 197. Its slope is
+closer to 1 and its sharpness higher; the two slope
 intervals overlap almost entirely. era_d00 is worse by 0.0005 in log
 loss and 0.0007 in RPS, both directional, while its differences in
 binary log loss (+0.00055) and slope (−0.059, towards 1) have intervals
