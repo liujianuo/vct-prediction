@@ -30,7 +30,7 @@
       "key": "3182",
       "kind": "regional",
       "last_match_at": "2027-01-15T07:00:00",
-      "n_fixtures": 3,
+      "n_fixtures": 4,
       "n_results": 0,
       "name": "VCT 2027: China Kickoff",
       "region": "china",
@@ -16528,6 +16528,1648 @@
       "best_of": "Bo3",
       "best_of_int": 3,
       "bo5_unvalidated": false,
+      "coverage_mass": 0.006184833400167855,
+      "data_backing": {
+        "cold_start": false,
+        "level": "solid",
+        "team_a": {
+          "cold_start": false,
+          "maps": 31,
+          "matches": 13
+        },
+        "team_b": {
+          "cold_start": false,
+          "maps": 40,
+          "matches": 15
+        }
+      },
+      "event": "VCT 2027: China Kickoff",
+      "event_id": 3182,
+      "event_key": "3182",
+      "in_home_window": false,
+      "map_leverage": [
+        {
+          "flips_favorite": false,
+          "map_name": "Haven",
+          "n_vetos_backing": 6,
+          "p_a_given_not": 0.46785923816341335,
+          "p_a_given_played": 0.4646975031302742,
+          "p_played": 0.6054687238114437,
+          "swing": -0.003161735033139157
+        },
+        {
+          "flips_favorite": false,
+          "map_name": "Abyss",
+          "n_vetos_backing": 2,
+          "p_a_given_not": 0.46508251967888287,
+          "p_a_given_played": 0.4696605942410969,
+          "p_played": 0.1883732554518804,
+          "swing": 0.004578074562214041
+        },
+        {
+          "flips_favorite": false,
+          "map_name": "Summit",
+          "n_vetos_backing": 2,
+          "p_a_given_not": 0.46587521060112064,
+          "p_a_given_played": 0.46621328081783564,
+          "p_played": 0.20615802073667597,
+          "swing": 0.0003380702167150029
+        }
+      ],
+      "match_id": "805806",
+      "narrative": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming) is favoured at 53%. The veto has little effect on the outcome.",
+      "outcome_order": [
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "overall": {
+        "greedy_rank": 2,
+        "greedy_veto": [
+          {
+            "action": "ban",
+            "map_name": "Ascent",
+            "step_index": 0,
+            "team": "12685",
+            "team_name": "Trace Esports"
+          },
+          {
+            "action": "ban",
+            "map_name": "Split",
+            "step_index": 1,
+            "team": "12010",
+            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+          },
+          {
+            "action": "pick",
+            "map_name": "Lotus",
+            "step_index": 2,
+            "team": "12685",
+            "team_name": "Trace Esports"
+          },
+          {
+            "action": "pick",
+            "map_name": "Pearl",
+            "step_index": 3,
+            "team": "12010",
+            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+          },
+          {
+            "action": "ban",
+            "map_name": "Summit",
+            "step_index": 4,
+            "team": "12685",
+            "team_name": "Trace Esports"
+          },
+          {
+            "action": "ban",
+            "map_name": "Abyss",
+            "step_index": 5,
+            "team": "12010",
+            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+          },
+          {
+            "action": "decider",
+            "map_name": "Haven",
+            "step_index": 6,
+            "team": null,
+            "team_name": null
+          }
+        ],
+        "p_a_wins_series": 0.4714633056117472,
+        "per_map": [
+          {
+            "interval_high": [
+              0.4610904725540173,
+              0.059003862191453524,
+              0.06800613366286434,
+              0.47765347185655677
+            ],
+            "interval_low": [
+              0.4149763899761936,
+              0.03741031353301461,
+              0.04857449254225482,
+              0.43195040203603907
+            ],
+            "map_name": "Lotus",
+            "n_games_backing": 5,
+            "p_a_wins_map": 0.48853652873456305,
+            "p_overtime": 0.1125648665753658,
+            "probabilities": [
+              0.4394096082923785,
+              0.04912692044218453,
+              0.06343794613318127,
+              0.4480255251322557
+            ]
+          },
+          {
+            "interval_high": [
+              0.45041417789452026,
+              0.057565942937711695,
+              0.06801693842910944,
+              0.5146926154605629
+            ],
+            "interval_low": [
+              0.3755428418595151,
+              0.03688292124915631,
+              0.048573984862685896,
+              0.44170406611828067
+            ],
+            "map_name": "Pearl",
+            "n_games_backing": 0,
+            "p_a_wins_map": 0.46367845719111694,
+            "p_overtime": 0.11219294020618725,
+            "probabilities": [
+              0.4150228777122594,
+              0.04865557947885757,
+              0.06353736072732968,
+              0.4727841820815534
+            ]
+          },
+          {
+            "interval_high": [
+              0.4577797255934071,
+              0.05833424799907335,
+              0.06811243224300527,
+              0.4972673716388534
+            ],
+            "interval_low": [
+              0.39622084916681133,
+              0.03718869316002313,
+              0.04863070600393671,
+              0.43329258061398807
+            ],
+            "map_name": "Haven",
+            "n_games_backing": 0,
+            "p_a_wins_map": 0.4771419506228059,
+            "p_overtime": 0.11246281067228364,
+            "probabilities": [
+              0.42820156181397967,
+              0.04894038880882623,
+              0.06352242186345741,
+              0.4593356275137367
+            ]
+          }
+        ],
+        "series_probabilities": [
+          0.22947958777955227,
+          0.24198371783219494,
+          0.25720877838677747,
+          0.2713279160014751
+        ],
+        "veto_sensitivity": {
+          "band_widths": [
+            0.02126370779000647,
+            0.01633448117061065,
+            0.01627400083723307,
+            0.022841397479661185
+          ],
+          "mean_band_width": 0.019178396819377844,
+          "unweighted_band_high": [
+            0.2425041513159492,
+            0.24799658733813673,
+            0.26786724433289544,
+            0.2804200357120199
+          ],
+          "unweighted_band_low": [
+            0.22124044352594274,
+            0.23166210616752608,
+            0.25159324349566237,
+            0.2575786382323587
+          ],
+          "weighted_mean": [
+            0.22947958777955227,
+            0.24198371783219494,
+            0.25720877838677747,
+            0.2713279160014751
+          ],
+          "weighted_variance": [
+            4.385302082164353e-05,
+            1.9640070782853765e-05,
+            2.0181507194790126e-05,
+            5.079781831315546e-05
+          ]
+        }
+      },
+      "scheduled_at": "2027-01-15T04:00:00",
+      "scoreline_labels": [
+        "2-0",
+        "2-1",
+        "1-2",
+        "0-2"
+      ],
+      "status": "upcoming",
+      "team_a": {
+        "color": {
+          "dark": "#6a70a6",
+          "light": "#40446b"
+        },
+        "id": "12685",
+        "logo": "/logos/12685.png",
+        "name": "Trace Esports",
+        "tag": "TE"
+      },
+      "team_b": {
+        "color": {
+          "dark": "#36d0f4",
+          "light": "#0a97b9"
+        },
+        "id": "12010",
+        "logo": "/logos/12010.png",
+        "name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)",
+        "tag": "BLG"
+      },
+      "top_vetos": [
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Haven",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            }
+          ],
+          "rank": 1,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.23817363920512824,
+            0.26099361887025985,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0006985923377200238
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Haven",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            }
+          ],
+          "rank": 2,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.23817363920512824,
+            0.26099361887025985,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0006917096810025334
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Haven",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Summit",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.46621328081783564,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4587741548353926,
+                0.05844713650787656,
+                0.06811811628606018,
+                0.4904635855115049
+              ],
+              "interval_low": [
+                0.3990221204250022,
+                0.03729384513069247,
+                0.048631336866506544,
+                0.4341472944696336
+              ],
+              "map_name": "Summit",
+              "n_games_backing": 3,
+              "p_a_wins_map": 0.4801785634275115,
+              "p_overtime": 0.11250131783482403,
+              "probabilities": [
+                0.4311835644003253,
+                0.04899499902718618,
+                0.06350631880763785,
+                0.4563151177648507
+              ]
+            }
+          ],
+          "rank": 3,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.2396894168926897,
+            0.2594778411826983,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0006393610806951811
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Haven",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Summit",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.46621328081783564,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4587741548353926,
+                0.05844713650787656,
+                0.06811811628606018,
+                0.4904635855115049
+              ],
+              "interval_low": [
+                0.3990221204250022,
+                0.03729384513069247,
+                0.048631336866506544,
+                0.4341472944696336
+              ],
+              "map_name": "Summit",
+              "n_games_backing": 3,
+              "p_a_wins_map": 0.4801785634275115,
+              "p_overtime": 0.11250131783482403,
+              "probabilities": [
+                0.4311835644003253,
+                0.04899499902718618,
+                0.06350631880763785,
+                0.4563151177648507
+              ]
+            }
+          ],
+          "rank": 4,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.2396894168926897,
+            0.2594778411826983,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0006356919316695096
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Haven",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            }
+          ],
+          "rank": 5,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.23817363920512824,
+            0.26099361887025985,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0006021867830145735
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Haven",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            }
+          ],
+          "rank": 6,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.23817363920512824,
+            0.26099361887025985,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0005946165016841061
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Haven",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Abyss",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.46966059424109696,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4619082611228671,
+                0.058807752133028746,
+                0.06806334029539218,
+                0.48125499034687147
+              ],
+              "interval_low": [
+                0.40980500524613084,
+                0.03740120487211721,
+                0.04860150349686637,
+                0.4308543523474174
+              ],
+              "map_name": "Abyss",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.48708469232016544,
+              "p_overtime": 0.11255829308900694,
+              "probabilities": [
+                0.437978747875627,
+                0.04910594444453842,
+                0.06345234864446853,
+                0.44946295903536604
+              ]
+            }
+          ],
+          "rank": 7,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.243136730315951,
+            0.256030527759437,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0005854123948424786
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Haven",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            }
+          ],
+          "rank": 8,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.23817363920512824,
+            0.26099361887025985,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.000582273599370115
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Lotus",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Haven",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Abyss",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.46966059424109696,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4619082611228671,
+                0.058807752133028746,
+                0.06806334029539218,
+                0.48125499034687147
+              ],
+              "interval_low": [
+                0.40980500524613084,
+                0.03740120487211721,
+                0.04860150349686637,
+                0.4308543523474174
+              ],
+              "map_name": "Abyss",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.48708469232016544,
+              "p_overtime": 0.11255829308900694,
+              "probabilities": [
+                0.437978747875627,
+                0.04910594444453842,
+                0.06345234864446853,
+                0.44946295903536604
+              ]
+            }
+          ],
+          "rank": 9,
+          "series_probabilities": [
+            0.22652386392514595,
+            0.243136730315951,
+            0.256030527759437,
+            0.2743088779994659
+          ],
+          "veto_probability": 0.0005796448071746628
+        },
+        {
+          "actions": [
+            {
+              "action": "ban",
+              "map_name": "Summit",
+              "step_index": 0,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Split",
+              "step_index": 1,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "pick",
+              "map_name": "Haven",
+              "step_index": 2,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "pick",
+              "map_name": "Pearl",
+              "step_index": 3,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "ban",
+              "map_name": "Ascent",
+              "step_index": 4,
+              "team": "12685",
+              "team_name": "Trace Esports"
+            },
+            {
+              "action": "ban",
+              "map_name": "Abyss",
+              "step_index": 5,
+              "team": "12010",
+              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            },
+            {
+              "action": "decider",
+              "map_name": "Lotus",
+              "step_index": 6,
+              "team": null,
+              "team_name": null
+            }
+          ],
+          "favorite_flips": false,
+          "p_a_wins_series": 0.4646975031302742,
+          "per_map": [
+            {
+              "interval_high": [
+                0.4577797255934071,
+                0.05833424799907335,
+                0.06811243224300527,
+                0.4972673716388534
+              ],
+              "interval_low": [
+                0.39622084916681133,
+                0.03718869316002313,
+                0.04863070600393671,
+                0.43329258061398807
+              ],
+              "map_name": "Haven",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.4771419506228059,
+              "p_overtime": 0.11246281067228364,
+              "probabilities": [
+                0.42820156181397967,
+                0.04894038880882623,
+                0.06352242186345741,
+                0.4593356275137367
+              ]
+            },
+            {
+              "interval_high": [
+                0.45041417789452026,
+                0.057565942937711695,
+                0.06801693842910944,
+                0.5146926154605629
+              ],
+              "interval_low": [
+                0.3755428418595151,
+                0.03688292124915631,
+                0.048573984862685896,
+                0.44170406611828067
+              ],
+              "map_name": "Pearl",
+              "n_games_backing": 0,
+              "p_a_wins_map": 0.46367845719111694,
+              "p_overtime": 0.11219294020618725,
+              "probabilities": [
+                0.4150228777122594,
+                0.04865557947885757,
+                0.06353736072732968,
+                0.4727841820815534
+              ]
+            },
+            {
+              "interval_high": [
+                0.4610904725540173,
+                0.059003862191453524,
+                0.06800613366286434,
+                0.47765347185655677
+              ],
+              "interval_low": [
+                0.4149763899761936,
+                0.03741031353301461,
+                0.04857449254225482,
+                0.43195040203603907
+              ],
+              "map_name": "Lotus",
+              "n_games_backing": 5,
+              "p_a_wins_map": 0.48853652873456305,
+              "p_overtime": 0.1125648665753658,
+              "probabilities": [
+                0.4394096082923785,
+                0.04912692044218453,
+                0.06343794613318127,
+                0.4480255251322557
+              ]
+            }
+          ],
+          "rank": 10,
+          "series_probabilities": [
+            0.22124044352594274,
+            0.24345705960433145,
+            0.25488246115770585,
+            0.2804200357120199
+          ],
+          "veto_probability": 0.0005753442829946711
+        }
+      ],
+      "veto_impact": "low"
+    },
+    {
+      "best_of": "Bo3",
+      "best_of_int": 3,
+      "bo5_unvalidated": false,
       "coverage_mass": 0.00545894515679333,
       "data_backing": {
         "cold_start": true,
@@ -24753,7 +26395,7 @@
       "veto_impact": "low"
     }
   ],
-  "generated_at": "2026-12-31T15:50:38",
+  "generated_at": "2027-01-01T07:47:32",
   "home": {
     "match_ids": [
       "800951",
@@ -24766,6 +26408,7 @@
       "801906",
       "801939",
       "801940",
+      "805806",
       "805807",
       "801907",
       "801908",
@@ -24774,8 +26417,8 @@
     ],
     "mode": "next",
     "window_days": 7,
-    "window_end": "2027-01-07T15:50:38",
-    "window_start": "2026-12-31T15:50:38"
+    "window_end": "2027-01-08T07:47:32",
+    "window_start": "2027-01-01T07:47:32"
   },
   "intervals_present": true,
   "knobs": {
