@@ -32,7 +32,8 @@ the model, and that the multi-year analogue of the live form is too flat
 (calibration slope 1.65, 95% CI [1.23, 2.07]). Two variants, one with an
 era-scoped map win rate and one with a weaker penalty and a late-fold
 temperature, run as shadows beside the live model. We report every
-existing evaluation of the three models. None has yet been scored on
+existing evaluation of the three models, including a common,
+descriptive scoring on the 197-map split. None has yet been scored on
 2027 outcomes.
 
 ## 1. Introduction
@@ -573,20 +574,23 @@ better predictions on the affected rows. No family changed its verdict.
 
 ### 6.4 The three models side by side
 
-No held-out protocol has yet scored all three models on the same rows,
-so Table 7 collects, protocol by protocol, every evaluation that exists
-for each model; cells are comparable only within a row.
+Only the `world` test split scores all three models on the same rows
+(197 maps and 66 Bo3 series, paired against live). Other protocols
+cover some of the models, so Table 7 collects every evaluation that
+exists; cells are comparable only within a row.
 
 **Table 7.** Evidence for the three models. Δ is model minus the row's
-reference (live, or the live-form analogue BASE), four-way log loss,
-± SE [95% CI]. "Not evaluated" means no evaluation of that model exists
-under that protocol.
+reference (live, or the live-form analogue BASE), four-way log loss
+unless the row says otherwise, ± SE [95% CI]. "Not evaluated" means no
+evaluation of that model exists under that protocol.
 
 | Protocol | Quantity | Live | era_d00 | l0p1_last2 |
 |---|---|---|---|---|
-| `world` test split, 197 maps | log loss / RPS | 0.9248 / 0.7318 | not evaluated | 0.9237 / 0.7292 |
-| `world` test split | Δ vs live | reference | not evaluated | −0.001064 ± 0.002191 [−0.005370, +0.003218] |
-| `world` test split | slope [95% CI]; sharpness | 1.981 [0.577, 3.721]; 0.0393 | not evaluated | 1.820 [0.575, 3.300]; 0.0450 |
+| `world` test split, 197 maps | log loss / RPS / accuracy | 0.9248 / 0.7318 / 0.604 | 0.9253 / 0.7325 / 0.589 | 0.9237 / 0.7292 / 0.579 |
+| `world` test split | Δ vs live | reference | +0.000490 ± 0.000283 [−0.000082, +0.001027] | −0.001064 ± 0.002191 [−0.005370, +0.003218] |
+| `world` test split | Δ RPS vs live | reference | +0.000679 ± 0.000366 [−0.000057, +0.001377] | −0.002543 ± 0.002860 [−0.008204, +0.003006] |
+| `world` test split | slope [95% CI]; sharpness | 1.981 [0.577, 3.721]; 0.0393 | 1.922 [0.520, 3.649]; 0.0392 | 1.820 [0.575, 3.300]; 0.0450 |
+| `world` test split, 66 Bo3 series | log loss / RPS; Δ log loss vs live | 1.3478 / 0.6373; reference | 1.3477 / 0.6373; −0.000181 ± 0.000390 [−0.000960, +0.000568] | 1.3408 / 0.6316; −0.007091 ± 0.005350 [−0.017386, +0.003585] |
 | `world` out-of-fold calibration rows | NLL per row at T | 1.03634 (897 rows) | 1.03629 (897 rows) | 1.06148 (351 rows; not comparable) |
 | Decisive CV, 2,376 maps (BASE 1.023576) | Δ vs BASE | BASE is the analogue | −0.000201 ± 0.000139 [−0.000475, +0.000069] | −0.002677 ± 0.001940 [−0.006501, +0.001103] |
 | Decisive CV | slope [95% CI]; sharpness | BASE: 1.649 [1.230, 2.072]; 0.0393 | not evaluated | 1.013 [0.773, 1.266]; 0.0650 |
@@ -600,18 +604,25 @@ under that protocol.
 | Kickoff 2027 forecasts | favourite differs from live | — | 1 of 112 maps | 16 of 112 maps |
 | 2027 outcomes | scored evidence | none yet | none yet | none yet |
 
-**Reading the rows.** The `world` test-split entry for l0p1_last2 comes
-from the calibration-procedure study, whose live-path cell fitted the
-same specification on the same 1,071 maps: its coefficients and
-thresholds agree with the shadow's to floating-point precision, and its
-temperature is the same grid point (1.1177376). On those 197 maps the
-candidate is better by 0.0011 in log loss and 0.0025 in RPS, with an
-interval whose half-width is four times the point estimate; its slope
-estimate is closer to 1 and its sharpness higher, and the two slope
-intervals overlap almost entirely. era_d00 has never been scored on this
-split, because the served-model scorer does not apply an era-scoped map
-policy. Its evidence is the CV selection and the 2026 holdout, both on
-`world_multi` with flat priors. It gained about 0.0002 nats on CV and
+**Reading the rows.** On the `world` test split each shadow is scored
+from its deployed artifacts, with its own map policy and temperature and
+the served in-corpus priors; the l0p1_last2 cells reproduce the
+calibration-procedure study's live-path cell exactly. l0p1_last2 is
+better by 0.0011 in log loss, with an interval whose half-width is four
+times the point estimate, by 0.0025 in RPS and by 0.0071 in series log
+loss, all directional, but its favourite differs from live's on 13 maps
+and its accuracy is lower by 5 of 197. Its slope estimate is closer to 1
+and its sharpness higher; the two slope intervals overlap almost
+entirely. era_d00 is worse by 0.0005 in log loss and 0.0007 in RPS,
+both directional, while its differences in binary log loss (+0.00055)
+and slope (−0.059) have intervals that exclude zero. Its favourite
+differs from live's on 3 maps, all won by live's favourite, so its
+accuracy is lower by 3 of 197; its series log loss is lower by 0.0002,
+directional, with equal series accuracy. These rows are descriptive,
+not an adoption test: the split was used in development, lies inside
+era_d00's 2026 holdout, and was already a study target for l0p1_last2.
+era_d00's other evidence is the CV selection and the 2026 holdout, both
+on `world_multi` with flat priors. It gained about 0.0002 nats on CV and
 0.0006 in the walk-forward holdout, both directional, and 0.0007 with a
 model frozen at the start of 2026, whose interval excludes zero. In the
 one-window tail from 2026-08-19, which nearly coincides with the live
@@ -838,12 +849,11 @@ one (PC-1, from 2027-01-16) and at the end of the Kickoff (PC-2, about
 mid-February 2027); under the BASE verdict both reads are descriptive
 and carry no confirmation claim, as does the l0p1_last2 shadow read.
 
-A scoring of both shadow models on the 197-map `world` test split, with
-paired differences against live, would complete the first rows of
-Table 7 for era_d00; it requires a scorer that applies the shadow's map
-policy and temperature. The live model would change only after a
-prospective pass under a pre-registered rule, followed by a retrain, the
-promotion gate and an explicit decision.
+On the 197-map `world` test split, scored descriptively for all three
+models (Table 7), both shadows' log-loss differences from live are
+directional. The live model would change only after a prospective pass
+under a pre-registered rule, followed by a retrain, the promotion gate
+and an explicit decision.
 
 ## References
 
