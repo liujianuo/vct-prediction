@@ -16,12 +16,12 @@ either in regulation or in overtime. We model both. Stage 1 predicts the
 veto as a sequence of conditional-logit choices over a shrinking set of
 maps. Stage 2 predicts an ordered four-way outcome per map (A in
 regulation, A in overtime, B in overtime, B in regulation) with a
-proportional-odds logit on fourteen opponent-differenced features and a
-one-parameter temperature. Stage 3 turns per-map probabilities into an
-exact scoreline distribution and averages it over vetoes. The
-architecture was developed on 98 matches of one league, where the
-four-way output cost nothing against a directly trained binary model.
-The live model is trained on all four 2026 leagues and three
+proportional-odds logit on fourteen features, most of them opponent
+differences, and a one-parameter temperature. Stage 3 turns per-map
+probabilities into an exact scoreline distribution and averages it over
+vetoes. The architecture was developed on 98 matches of one league,
+where the four-way output cost nothing against a directly trained binary
+model. The live model is trained on all four 2026 leagues and three
 international events (502 matches, 1,268 maps). On a chronological
 held-out split of 197 maps it improves on a shrunk win-rate baseline in
 log loss (0.9248 against 0.9317) and ranked probability score (0.7318
@@ -29,9 +29,9 @@ against 0.7428); at this sample size the differences are directional. A
 pre-registered research programme on a 2023–2026 corpus found that
 almost no multi-season signal improves the model, and that the
 multi-year analogue of the live form is too flat (calibration slope
-1.65, 95% CI [1.23, 2.07]). Two variants, one with an era-scoped map
-win rate and one with a weaker penalty and a late-fold temperature, run
-as shadows beside the live model. We report every existing evaluation of
+1.65, 95% CI [1.23, 2.07]). Two variants, one with an era-scoped map win
+rate and one with a weaker penalty and a late-fold temperature, run as
+shadows beside the live model. We report every existing evaluation of
 the three models. None has yet been scored on 2027 outcomes.
 
 ## 1. Introduction
@@ -76,16 +76,13 @@ The contributions are as follows.
   existing evaluation of each and a plain statement of what has not been
   measured (§6.4).
 
-The main findings are modest. The live map model beats its baselines
-by small margins on held-out data; the veto models clearly beat a
-frequency baseline; and the veto-aware series predictor beats a flat
-scoreline classifier. Multi-season information, tested under
-pre-registered rules, barely moves the model. Its probabilities are
-compressed towards one half, and for the multi-year analogue this
-compression is demonstrably too strong; whether the live model is also
-too flat cannot be decided at its sample size. Section numbers prefixed
-TR refer to the archived technical report listed under Companion
-documents, which holds the long-form record of every study cited here.
+The findings are modest: small, directional gains over simple
+baselines; almost no benefit from multi-season information; and
+probabilities that are demonstrably too flat for the multi-year
+analogue, while the live model's calibration cannot be decided at its
+sample size. Section numbers prefixed TR refer to the archived technical
+report listed under Companion documents, which holds the long-form
+record of every study cited here.
 
 ## 2. Background
 
@@ -208,9 +205,9 @@ Stage 3  exact recursion over (A wins, B wins, map index)
 
 ### 4.2 Stage 2: ordinal logit with temperature
 
-Let *x* be the standardised feature vector of a map, with every feature
-expressed as an A-minus-B difference so that one coefficient vector
-applies whichever team is listed first. With categories *Y* = 0 (A
+Let *x* be the standardised feature vector of a map. Team features are
+A-minus-B differences, so one coefficient vector applies whichever team
+is listed first. With categories *Y* = 0 (A
 regulation) to 3 (B regulation), the served probabilities are
 
 $$
@@ -248,7 +245,8 @@ neutralised per side before differencing: a side with no qualifying
 history contributes the estimator's prior value, never a partial
 difference against the other side.
 
-**Table 2.** Features, all A-minus-B differences.
+**Table 2.** Features. All but rows 4 and 8, which describe the match,
+are A-minus-B differences.
 
 | # | Feature | Estimator |
 |---|---|---|
@@ -475,7 +473,7 @@ test split; later rows name their protocol.
 | Round-level features | `v1`, 35 maps | 11 → 15 → 13 features, RPS | 0.7238 → 0.7175 → 0.7172; 15 tripped the diagnostic | 13 shipped |
 | Veto models | `v1`, 90 steps | conditional logit vs frequency baseline, cross-entropy | ban 1.3407 vs 1.6871; pick 1.4428 vs 2.6314 | learned models |
 | Series | `v1`, 15 series | veto-marginalised vs flat scoreline, log loss | 1.3429 vs 1.3660 | two-stage |
-| Temporal decay | `v2`, walk-forward | half-life grid | best finite 730 days, 0.00015 worse than none | no decay |
+| Temporal decay | `v2`, walk-forward | half-life grid vs no decay, pooled log loss | 730 days better by 0.00015, SE 0.00132 | no decay (one-SE) |
 | Region offset | `world2026`, 119 cross-region maps | offset vs none, cross-region Δ log loss | −0.003868 [−0.007326, −0.000614] | offset kept |
 | Region strength | `world2026`, 119 cross-region maps | `m48_sep_wide` vs offset, Δ log loss | 0.9207 vs 0.9266, [−0.0109, −0.0013] | adopted |
 | Scale gate and scope | `world2026`, 1,080 maps | diagnostic, granularity gap; all-region vs EMEA-only Δ | 1 sign-unstable, not material; +0.00006; −0.0347 [−0.0659, −0.0061] | form confirmed |
@@ -523,13 +521,13 @@ fourteen coefficients; the model is chiefly a team-strength model
 ### 6.3 Research programme on the model form
 
 After the live form was fixed on 2026 data, a research programme asked
-whether multi-season information improves it (Table 6). Each family was
-pre-registered and scored on the decisive CV against the live form's
-analogue as BASE, and every family was re-run after the rest-gap
-correction; the post-fix results are shown. Decay of old maps and every
-season-boundary Elo policy were worse than BASE in point loss. Roster
-churn, churn-scaled Elo and player-level form all kept BASE. The only
-selected candidate was era-scoped map shrinkage, era_d00, and its
+whether multi-season information improves it (Table 6). Each
+multi-season family was pre-registered and scored on the decisive CV
+against the live form's analogue as BASE, and each was re-run after the
+rest-gap correction; the post-fix results are shown. Decay of old maps
+and every season-boundary Elo policy were worse than BASE in point loss.
+Roster churn, churn-scaled Elo and player-level form all kept BASE. The
+only selected candidate was era-scoped map shrinkage, era_d00, and its
 margin was under 1.5 standard errors. On the 2026 season holdout era_d00
 first passed the strict rule; after the rest-gap correction the
 descriptive re-run left both point estimates in its favour but the
@@ -562,8 +560,8 @@ loss; ± is one SE; post-fix runs where re-run.
 The rest-gap correction deserves a note. Before it, a side with no
 earlier match was given zero days of rest while the other side kept its
 real gap, so in the off-season a cold fixture produced values far
-outside the training range. The corrected rule moved the live
-`days_since_diff` coefficient from +0.0335 to +0.0050. On the CV the
+outside the training range. At its retrain the corrected rule moved the
+live `days_since_diff` coefficient from +0.0335 to +0.0050. On the CV the
 fixed BASE improved by −0.000672 ± 0.000561, almost entirely on rows the
 fix did not touch, which points to a less distorted fit rather than
 better predictions on the affected rows. No family changed its verdict.
@@ -602,10 +600,10 @@ same specification on the same 1,071 maps and reports the shadow's
 temperature to every stored digit (1.1177376). On those 197 maps the
 candidate is better by 0.0011 in log loss and 0.0025 in RPS, with an
 interval whose half-width is four times the point estimate; its slope
-estimate is closer to 1 and its sharpness higher, but both intervals
-overlap the live model's. era_d00 has never been scored on this split,
-because the served-model scorer does not apply an era-scoped map policy.
-Its evidence is the CV selection and the 2026 holdout, both on
+estimate is closer to 1 and its sharpness higher, and the two slope
+intervals overlap almost entirely. era_d00 has never been scored on this
+split, because the served-model scorer does not apply an era-scoped map
+policy. Its evidence is the CV selection and the 2026 holdout, both on
 `world_multi` with flat priors, where it gained about 0.0002 and 0.0006
 nats with intervals that cross zero.
 
@@ -613,7 +611,8 @@ The out-of-fold calibration rows give a second, weaker comparison on the
 live corpus. Live and era_d00 share the same 897 rows, and era_d00's
 negative log-likelihood per row is lower by 0.000055, a difference that
 carries no interval. l0p1_last2's 351 rows are the last two folds only,
-whose maps are later and harder, so its per-row figure is not comparable.
+the latest maps of the training window, so its per-row figure is not
+comparable.
 
 The two decisive-CV rows share one BASE: both reports score the same 56
 windows and 2,376 maps, with identical BASE loss (1.023576) and the same
@@ -622,24 +621,23 @@ thirteen times era_d00's, but neither interval excludes zero, and
 l0p1_last2 is significantly worse than BASE on the closest analogue of a
 season opener, `t26_kickoff`. The targets `t25_late`, `t25_kickoff` and
 `t26_kickoff` train a single-season `world`-style model at the end or
-start of a season; the live model at those dates is not defined, so
-BASE is its analogue.
+start of a season; the live model did not exist at those dates, so BASE
+is its analogue.
 
 **Kickoff 2027 forecasts.** The shadow logs hold forecasts for the 16
 Kickoff 2027 fixtures scheduled from 2027-01-11 to 2027-01-15, in four
 regional events: 47 era_d00 entries and 31 l0p1_last2 entries. Taking
 the latest entry per fixture (all from 2027-01-01T07:47:32) gives 112
 pool maps per model. The live arm matched the served forecast wherever
-the two overlap (0 mismatches in 141 and 93 checks), and the live arms of the
-two logs agree exactly on all 133 shared rows. era_d00 is nearly
+the two overlap (0 mismatches in 141 and 93 checks), and the live arms
+of the two logs agree exactly on all 133 shared rows. era_d00 is nearly
 indistinguishable from live: it changes P(A wins map) by 0.0011 on
 average and at most 0.0039. l0p1_last2 moves predictions by 0.0154 on
 average and at most 0.0507, and reverses the favourite on 16 of 112
 maps, while its mean sharpness is only slightly higher than live (0.0273
 against 0.0252). On this slate the live model's map-level sharpness is
-lower than on its test split (0.0393), as expected before any 2027 match
-has been played. These are descriptions of forecasts, not evidence of
-accuracy.
+lower than on its test split (0.0393). These are descriptions of
+forecasts, not evidence of accuracy.
 
 **Table 8.** Fitted coefficients on standardised features (latent scale,
 before the temperature), with the development model for reference.
@@ -664,22 +662,22 @@ before the temperature), with the development model for reference.
 | Temperature T | 1.0501 | 0.6638 | 0.6638 | 1.1177 |
 | Σ\|β\| / T | — | 0.3745 | 0.3770 | 0.5309 |
 
-A positive coefficient favours team A. Three features lead every fit:
-`first_blood_diff` is the largest term in all four, and the two form
-features follow in the three current models, ahead of Elo. era_d00
-differs from live almost only in `map_win_rate_diff`, whose coefficient
-rises from 0.0128 to 0.0165 when earlier eras are discarded, consistent
-with a current-era win rate carrying more map-specific signal; the
-largest change in any other coefficient is 0.0004. Under the weaker
-penalty of l0p1_last2 every form and margin term roughly doubles or
-triples, and `map_win_rate_diff` turns negative. That sign is best read
-as a collinearity effect among correlated strength measures rather than
-as evidence that map win rate is anti-predictive. Dividing by T, the
-served l0p1_last2 model has a latent scale (Σ|β|/T) about 1.4 times that
-of live. The development model's large `event_stage` and
-`days_since_diff` terms did not survive the move to all regions, and
-`roster_decay_diff` is exactly zero in every fit because the roster flag
-has no variance within one season (§8).
+A positive coefficient favours team A. `first_blood_diff` is the largest
+term in all four fits, and in the three current models the two form
+features rank second and third, ahead of Elo. era_d00 differs from live
+almost only in `map_win_rate_diff`, whose coefficient rises from 0.0128
+to 0.0165 when earlier eras are discarded, consistent with a current-era
+win rate carrying more map-specific signal; the largest change in any
+other coefficient is 0.0004. Under the weaker penalty of l0p1_last2 the
+form and first-blood terms roughly double or triple, and
+`map_win_rate_diff` turns negative. That sign is best read as a
+collinearity effect among correlated strength measures rather than as
+evidence that map win rate is anti-predictive. Dividing by T, the served
+l0p1_last2 model has a latent scale (Σ|β|/T) about 1.4 times that of
+live. The development model's large `event_stage` and `days_since_diff`
+terms did not survive the move to all regions, and `roster_decay_diff`
+is exactly zero in every fit because the roster flag has no variance
+within one season (§8).
 
 ### 6.5 Uncertainty
 
@@ -832,8 +830,8 @@ and carry no confirmation claim, as does the l0p1_last2 shadow read.
 A scoring of both shadow models on the 197-map `world` test split, with
 paired differences against live, would complete the first rows of
 Table 7 for era_d00; it requires a scorer that applies the shadow's map
-policy and temperature. The live model would change only after a strict
-prospective pass or a confirmed read, followed by a retrain, the
+policy and temperature. The live model would change only after a
+prospective pass under a pre-registered rule, followed by a retrain, the
 promotion gate and an explicit decision.
 
 ## References
