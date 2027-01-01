@@ -20,7 +20,7 @@ the caller (the P5 export driver loads the table itself); it reads
 nothing off disk. Like P2, a caller may import this module and call
 any function with an empty filesystem present.
 
-**Design decisions D1-D11 (recorded here, do not silently change).**
+**Design decisions D1-D12 (recorded here, do not silently change).**
 
 - **D1.** One file, ``presentation/reshape.py``, holding both halves of
   P3 (the §4.5 reshaping and the §4.2 name resolution) because they
@@ -77,6 +77,12 @@ any function with an empty filesystem present.
   ``match_id``/``event``/``scheduled_at``/``best_of``/
   ``best_of_int``/``bo5_unvalidated``/``narrative`` are P5's, as is
   every ``Artifact``-level key including ``intervals_present``.
+- **D12.** Display names are cleaned by :func:`display_team_name` at
+  :func:`resolve_team`, the single choke point every wire team name
+  passes through; :func:`build_team_name_map` stays raw (its values are
+  the vlr strings). The rule matches vlr's no-space ``Long(Short)``
+  sponsor convention only. Display only: the result never feeds a model
+  or identity matching.
 
 **Module position (DAG).** This module imports only the permitted
 ``drivers.predict`` surface (:class:`drivers.predict.PerMapPrediction`,
@@ -84,7 +90,8 @@ any function with an empty filesystem present.
 :class:`drivers.predict.RankedVetoPrediction`,
 :class:`drivers.predict.VetoSensitivity`), P1's
 :mod:`presentation.contract`, P2's :mod:`presentation.derived`, and
-``pandas`` (for the one function that touches a DataFrame). It never
+``pandas`` (for the one function that touches a DataFrame) plus the
+stdlib ``re`` module. It never
 reaches around a :class:`drivers.predict.PredictionResult` into the
 feature or model layers to recompute a value the result already
 carries, and nothing below it may import ``presentation/``.
@@ -92,6 +99,7 @@ carries, and nothing below it may import ``presentation/``.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Literal, cast
 
@@ -154,7 +162,8 @@ def build_team_name_map(matches_df: pd.DataFrame) -> dict[str, str]:
 
     Returns:
         A ``team_id → display name`` mapping (``str`` → ``str``),
-        possibly empty for an empty frame.
+        possibly empty for an empty frame. The values are raw vlr
+        names; display cleaning happens in :func:`resolve_team` (D12).
 
     Raises:
         KeyError: If one of the four required id/name columns is
@@ -180,20 +189,66 @@ def build_team_name_map(matches_df: pd.DataFrame) -> dict[str, str]:
     return {team_id: entry[2] for team_id, entry in name_by_id.items()}
 
 
+# D12: vlr.gg writes sponsor-named teams as "Long Sponsor Name(Common
+# Name)" — no space before "(", exactly one trailing parenthetical.
+_SPONSOR_PAREN_RE = re.compile(
+    r"^(?P<long>[^()]*[^\s()])\((?P<short>[^()]+)\)$"
+)
+
+
+def display_team_name(raw_name: str) -> str:
+    """Normalise one raw vlr team name for display (D12).
+
+    Collapses whitespace runs in ``raw_name`` and strips the ends. If
+    the collapsed string matches vlr's sponsor convention — a long name
+    with no space before a single trailing parenthetical
+    ``Long Sponsor Name(Common Name)`` — the parenthetical's contents
+    (itself whitespace-collapsed and stripped) are returned as the
+    common name. Any other shape is returned whitespace-collapsed
+    unchanged. Pure, deterministic and idempotent; used only for
+    display, never applied to model inputs or identity matching.
+
+    Args:
+        raw_name: The raw vlr team name string.
+
+    Returns:
+        The common name when the D12 pattern matches; otherwise the
+        whitespace-collapsed name; the raw input unchanged when it is
+        empty or whitespace-only (never the empty string).
+
+    Raises:
+        AttributeError: If ``raw_name`` is not a ``str`` — propagated
+            from ``str.split`` (callers always pass a ``str``).
+        TypeError: If ``raw_name`` is not a ``str`` — propagated from
+            ``str.split`` (callers always pass a ``str``).
+    """
+    collapsed = " ".join(raw_name.split())
+    if not collapsed:
+        return raw_name
+    match = _SPONSOR_PAREN_RE.match(collapsed)
+    if match is None:
+        return collapsed
+    short = match.group("short").strip()
+    return short if short else collapsed
+
+
 def resolve_team(team_id: str, team_names: Mapping[str, str]) -> contract.Team:
     """Resolve one stable ``team_id`` to the wire ``Team`` dict.
 
     The single place the ``team_id → display name`` lookup happens, so
-    the fixture-level and veto-level resolution cannot diverge.
+    the fixture-level and veto-level resolution cannot diverge; the
+    lookup's raw name is cleaned through :func:`display_team_name`
+    (D12) here, the one choke point every wire team name passes.
 
     Args:
         team_id: The stable ``team_id`` string to resolve.
         team_names: The ``team_id → display name`` mapping (see
-            :func:`build_team_name_map`).
+            :func:`build_team_name_map`); values are raw vlr names.
 
     Returns:
         A ``Team`` dict ``{"id": team_id, "name": <display name>,
-        "tag": None, "logo": None, "color": None}`` — the identity
+        "tag": None, "logo": None, "color": None}``, where the name is
+        ``display_team_name(team_names[team_id])`` — the identity
         fields default to ``None`` (identity is filled by the export's
         branding pass, P39b) so every Team producer stays valid under
         the v5 required-nullable keys.
@@ -202,6 +257,10 @@ def resolve_team(team_id: str, team_names: Mapping[str, str]) -> contract.Team:
         UnknownTeamError: If ``team_id`` is absent from ``team_names``
             — raised (chained from the underlying ``KeyError``) with a
             message naming the unresolved id.
+        AttributeError: If the map value is not a ``str`` — propagated
+            unchanged from :func:`display_team_name`.
+        TypeError: If the map value is not a ``str`` — propagated
+            unchanged from :func:`display_team_name`.
     """
     try:
         name = team_names[team_id]
@@ -212,7 +271,7 @@ def resolve_team(team_id: str, team_names: Mapping[str, str]) -> contract.Team:
         ) from exc
     return {
         "id": team_id,
-        "name": name,
+        "name": display_team_name(name),
         "tag": None,
         "logo": None,
         "color": None,
