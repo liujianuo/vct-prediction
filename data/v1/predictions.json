@@ -16577,7 +16577,7 @@
         }
       ],
       "match_id": "805806",
-      "narrative": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming) is favoured at 53%. The veto has little effect on the outcome.",
+      "narrative": "Bilibili Gaming is favoured at 53%. The veto has little effect on the outcome.",
       "outcome_order": [
         [
           2,
@@ -16611,7 +16611,7 @@
             "map_name": "Split",
             "step_index": 1,
             "team": "12010",
-            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            "team_name": "Bilibili Gaming"
           },
           {
             "action": "pick",
@@ -16625,7 +16625,7 @@
             "map_name": "Pearl",
             "step_index": 3,
             "team": "12010",
-            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            "team_name": "Bilibili Gaming"
           },
           {
             "action": "ban",
@@ -16639,7 +16639,7 @@
             "map_name": "Abyss",
             "step_index": 5,
             "team": "12010",
-            "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+            "team_name": "Bilibili Gaming"
           },
           {
             "action": "decider",
@@ -16789,7 +16789,7 @@
         },
         "id": "12010",
         "logo": "/logos/12010.png",
-        "name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)",
+        "name": "Bilibili Gaming",
         "tag": "BLG"
       },
       "top_vetos": [
@@ -16807,7 +16807,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -16821,7 +16821,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -16835,7 +16835,7 @@
               "map_name": "Abyss",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -16944,7 +16944,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -16958,7 +16958,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -16972,7 +16972,7 @@
               "map_name": "Abyss",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17081,7 +17081,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17095,7 +17095,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17109,7 +17109,7 @@
               "map_name": "Abyss",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17218,7 +17218,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17232,7 +17232,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17246,7 +17246,7 @@
               "map_name": "Abyss",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17355,7 +17355,7 @@
               "map_name": "Abyss",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17369,7 +17369,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17383,7 +17383,7 @@
               "map_name": "Split",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17492,7 +17492,7 @@
               "map_name": "Abyss",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17506,7 +17506,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17520,7 +17520,7 @@
               "map_name": "Split",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17629,7 +17629,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17643,7 +17643,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17657,7 +17657,7 @@
               "map_name": "Haven",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17766,7 +17766,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17780,7 +17780,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17794,7 +17794,7 @@
               "map_name": "Ascent",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -17903,7 +17903,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -17917,7 +17917,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -17931,7 +17931,7 @@
               "map_name": "Haven",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -18040,7 +18040,7 @@
               "map_name": "Split",
               "step_index": 1,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "pick",
@@ -18054,7 +18054,7 @@
               "map_name": "Pearl",
               "step_index": 3,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "ban",
@@ -18068,7 +18068,7 @@
               "map_name": "Abyss",
               "step_index": 5,
               "team": "12010",
-              "team_name": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"
+              "team_name": "Bilibili Gaming"
             },
             {
               "action": "decider",
@@ -26395,7 +26395,7 @@
       "veto_impact": "low"
     }
   ],
-  "generated_at": "2027-01-01T07:47:32",
+  "generated_at": "2027-01-01T16:10:20",
   "home": {
     "match_ids": [
       "800951",
@@ -26417,8 +26417,8 @@
     ],
     "mode": "next",
     "window_days": 7,
-    "window_end": "2027-01-08T07:47:32",
-    "window_start": "2027-01-01T07:47:32"
+    "window_end": "2027-01-08T16:10:20",
+    "window_start": "2027-01-01T16:10:20"
   },
   "intervals_present": true,
   "knobs": {
