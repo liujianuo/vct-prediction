@@ -244,6 +244,104 @@ def test_resolve_fixture_teams_emit_id_and_name():
     }
 
 
+_DISPLAY_NAME_CASES = [
+    (
+        "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)",
+        "Bilibili Gaming",
+    ),
+    (
+        "Wuxi Titan Esports Club(Titan Esports Club)",
+        "Titan Esports Club",
+    ),
+    ("JD Mall JDG Esports(JD Gaming)", "JD Gaming"),
+    ("Movistar KOI(KOI)", "KOI"),
+    ("VISA KRÜ(KRÜ Esports)", "KRÜ Esports"),
+    ("TeamSS (REDv2)", "TeamSS (REDv2)"),
+    ("T1", "T1"),
+    ("QT DIG∞", "QT DIG∞"),
+    ("LEVIATÁN", "LEVIATÁN"),
+    ("Gen.G", "Gen.G"),
+    ("KIWOOM DRX", "KIWOOM DRX"),
+    ("  Team   Liquid ", "Team Liquid"),
+    ("Long Name( Short  Name )", "Short Name"),
+    ("Foo()", "Foo()"),
+    ("Foo( )", "Foo( )"),
+    ("A(B)(C)", "A(B)(C)"),
+    ("(Short)", "(Short)"),
+    ("   ", "   "),
+]
+
+
+@pytest.mark.parametrize(("raw", "expected"), _DISPLAY_NAME_CASES)
+def test_display_team_name_table(raw, expected):
+    # The D12 sponsor-parenthetical rule and its guards behave as tabled.
+    assert reshape.display_team_name(raw) == expected
+
+
+@pytest.mark.parametrize(("raw", "expected"), _DISPLAY_NAME_CASES)
+def test_display_team_name_idempotent(raw, expected):
+    # display_team_name is idempotent across every tabled case.
+    once = reshape.display_team_name(raw)
+    assert once == expected
+    assert reshape.display_team_name(once) == once
+
+
+def test_resolve_team_cleans_sponsor_name():
+    # resolve_team emits the cleaned display name for a sponsor-pattern
+    # raw vlr name while leaving the identity fields null.
+    resolved = reshape.resolve_team(
+        "12010",
+        {"12010": "Guangzhou Huadu Bilibili Gaming(Bilibili Gaming)"},
+    )
+    assert resolved == {
+        "id": "12010",
+        "name": "Bilibili Gaming",
+        "tag": None,
+        "logo": None,
+        "color": None,
+    }
+
+
+def test_fixture_core_cleans_team_and_veto_names():
+    # reshape_fixture_core cleans the fixture team name and every veto
+    # action team_name in both greedy and ranked sequences.
+    names = {"A": "Team A", "B": "Sponsor Long Name(Team B)"}
+    entry = _make_ranked_entry(
+        _make_actions(), _make_series((0.2, 0.3, 0.3, 0.2), 3)
+    )
+    result = _make_result(top_vetos=(entry,))
+    core = reshape.reshape_fixture_core(result, "A", "B", names)
+    assert core["team_b"]["name"] == "Team B"
+    greedy = core["overall"]["greedy_veto"]
+    ranked = core["top_vetos"][0]["actions"]
+    for action in greedy:
+        if action["team"] == "B":
+            assert action["team_name"] == "Team B"
+    for action in ranked:
+        if action["team"] == "B":
+            assert action["team_name"] == "Team B"
+    for node in _iter_nodes(core):
+        if isinstance(node, dict) and "team_name" in node:
+            name = node["team_name"]
+            assert name is None or "(" not in name
+
+
+def test_build_team_name_map_keeps_raw_names():
+    # build_team_name_map stays raw (D3): cleaning lives only in
+    # resolve_team.
+    df = pd.DataFrame(
+        {
+            "date": ["2026-01-01"],
+            "team1_id": ["14137"],
+            "team1_name": ["Wuxi Titan Esports Club(Titan Esports Club)"],
+            "team2_id": ["398"],
+            "team2_name": ["Team B"],
+        }
+    )
+    mapped = reshape.build_team_name_map(df)
+    assert mapped["14137"] == "Wuxi Titan Esports Club(Titan Esports Club)"
+
+
 def test_unknown_fixture_team_raises_unknown_team_error():
     # An unknown fixture-level id raises UnknownTeamError naming the id.
     result = _make_result()

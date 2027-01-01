@@ -666,6 +666,23 @@ def test_result_block_orientation_flip():
     assert map_row["outcome_index"] == 3
 
 
+def test_result_block_cleans_team_names():
+    # Completed-result team names and result-veto acting team names are
+    # display-cleaned through resolve_team (D12).
+    names = {"A": "Long A(Team A)", "B": "Team B", "C": "Team C"}
+    record = results.build_completed_fixture(
+        _match_row(),
+        _maps_df([(0, "Ascent", 13, 5)]),
+        _veto_df([(0, "A", "ban", "Ascent")]),
+        [],
+        names,
+        {"A": "A"},
+    )
+    assert record["team_a"]["name"] == "Team A"
+    assert record["team_b"]["name"] == "Team B"
+    assert record["result"]["veto"][0]["team_name"] == "Team A"
+
+
 def test_result_block_forfeit_no_maps():
     # No map rows: maps [], maps_complete false, winner from series
     # score, veto null.
